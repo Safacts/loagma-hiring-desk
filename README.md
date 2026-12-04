@@ -29,9 +29,7 @@ docker-compose.yml planned Docker execution mode
 
 ## Prerequisites
 
-Target prerequisites are Python 3.12, uv, Bun, Node.js build tooling as required by the chosen Vite plugins, and Docker Compose for the container mode. The current workstation was inspected on 04-12-2026: Git and Node.js are available; the standalone `python` command reports 3.14.3, while uv 0.12.0 resolves a managed CPython 3.12.13 for this project. Bun and Docker Compose are unavailable. The user-scoped uv package was already present in its Scripts directory; no system-wide tooling was installed.
-
-The backend target Python version is verified through uv. The frontend and Docker setup remain unverified until Bun and Docker Compose are available.
+Target prerequisites are Python 3.12, uv, Bun, Node.js build tooling as required by the chosen Vite plugins, and Docker Compose for the container mode. As of 04-12-2026, Git, Node.js, uv-managed Python 3.12.13, Bun 1.4.5, Docker Desktop 4.101.0, Docker Engine 29.10.1, and Docker Compose v5.8.1 are available. Bun/Vite execution and a `hello-world` container were smoke-verified. The full project frontend and Docker Compose stack remain unimplemented and unverified until later milestones.
 
 ## Intended commands
 
