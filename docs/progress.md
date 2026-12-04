@@ -2,12 +2,12 @@
 
 ## Milestone 01 - project initialization and backend foundations
 
-**Status:** Completed for owner review. The root checkout remains on `main`; the milestone commit is ready to merge after review.
+**Status:** Completed for owner review. The milestone is merged into the root `main` checkout; no next-milestone work has started.
 
 ### Completed or prepared
 
 - Checked whether `C:\\loagma` existed; it was absent and no unrelated files were overwritten.
-- Initialized the local Git repository and created an isolated milestone worktree under the global agent-isolation rule.
+- Initialized the local Git repository, created an isolated milestone worktree under the global agent-isolation rule, and merged the reviewed milestone commit into root `main` as `cf2e0eb`.
 - Inspected Git, Python, uv, Bun, Node.js, and Docker Compose availability.
 - Recorded the written-brief versus observed-form discrepancy in `ASSUMPTIONS.md`.
 - Created the initial requirements, assumptions, project instructions, README, architecture, data-model, and progress documents.
