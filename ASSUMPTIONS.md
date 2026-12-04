@@ -70,3 +70,10 @@ This document is maintained during implementation. It records decisions made whe
 - **Assumption:** The proposed colors are inspired by the careers site and are not official Loagma design specifications.
 - **Why:** The assignment provides approximate tokens and asks for a purpose-built interface.
 - **Implementation consequence:** Frontend tokens will be centralized and easy to replace; no claim of official brand compliance will be made.
+
+## A-011 - Local environment tools are developer prerequisites, not application dependencies
+
+- **Assumption:** Bun and Docker Desktop are local development prerequisites and are not bundled into the repository or required by the native SQLite backend.
+- **Why:** The assignment requires Bun-based frontend tooling and a PostgreSQL Docker mode, while the native fallback must remain usable with uv and SQLite.
+- **Implementation consequence:** Tool versions and official installation evidence are recorded in project progress/memory; Docker Desktop must be running before Docker Compose commands are attempted.
+- **Limitation:** Docker Desktop installation and daemon availability depend on the host Windows virtualization/security configuration and are not controlled by the application repository.

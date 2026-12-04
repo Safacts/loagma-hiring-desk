@@ -13,6 +13,82 @@ Proposed for review before domain models and migrations are implemented. This do
 5. Protect historical records by default and avoid destructive UI flows.
 6. Use Django-portable types and constraints that behave on both PostgreSQL and SQLite.
 
+## Review clarifications and proposed improvements
+
+The following clarifications make the initial proposal explicit without authorizing domain-model implementation yet. They preserve the original entity boundaries and are marked as implementation guidance for Milestone 02 review.
+
+### Defaults
+
+- All UUID primary keys default to a server-side `uuid4` value and are not client-supplied as identity keys.
+- `created_at`, `updated_at`, `submitted_at`, and activity timestamps default to the timezone-aware server clock. `updated_at` changes on each accepted mutation.
+- `Job.is_active`, `HiringStage.is_active`, `StageTransition.is_enabled`, and `StageTransition.reason_required` default to `true`, `true`, `true`, and `false` respectively unless seed data explicitly says otherwise.
+- `HiringStage.is_initial`, `HiringStage.is_terminal`, and `Application` optional fields default to `false`/`NULL` as appropriate. `sort_order` is explicitly supplied by seed/configuration rather than inferred from row order.
+- `Application.version` defaults to `1` and must remain positive.
+- `Application.answer_schema_version` defaults to `1`.
+- `Application.source` defaults to `local_api` for ingestion; seed commands explicitly use `seed`.
+- `project_links` defaults to an empty JSON list and `role_answers` defaults to an empty JSON object after schema validation. The database must not receive ambiguous null/list/object shapes.
+- Absent resume sources are normalized to database `NULL`, not an empty string, before the exactly-one-source check is evaluated.
+
+### Database-enforced constraints versus service validation
+
+The implementation should use database constraints where a row-local, portable rule is clear, and application services where a rule spans rows or requires file/JSON semantics.
+
+**Database constraints / indexes:** primary keys; foreign keys; `Applicant.email_normalized` unique; `Job.slug` unique; `(HiringStage.job_id, code)` unique; `(StageTransition.from_stage_id, to_stage_id)` unique; `Application.version >= 1`; `Application.years_experience IS NULL OR years_experience >= 0`; non-negative stage `sort_order`; `StageTransition.from_stage_id <> to_stage_id`; non-empty bounded note bodies at the API/model layer; and the normalized resume-source invariant `(resume_file IS NOT NULL) <> (resume_url IS NOT NULL)` when absent file paths are stored as `NULL`. Composite query indexes are described under each entity.
+
+**Application-service validation:** exactly one active initial stage per Job; stage/job ownership for `Application.current_stage`, `StageTransition.from_stage`, `StageTransition.to_stage`, and history rows; transition kind compatibility; reason requirements; role-answer key/schema validation; URL and uploaded-file content validation; initial-stage creation; immutable history; actor assignment; and the conditional version update. A portable SQL CHECK constraint cannot safely compare the `job_id` of two separate foreign-key rows, and JSON object keys/files require typed application validation.
+
+The service must validate cross-row rules inside the same transaction used for the mutation. Model `clean()` validation is useful for administrative tooling, but it is not the sole protection for API writes.
+
+### Stage ownership and cross-job restrictions
+
+`StageTransition.job_id` is retained as an explicit ownership/scope column. The transition service loads both stage rows and rejects the record unless `from_stage.job_id == to_stage.job_id == transition.job_id`; it also rejects transitions involving inactive stages unless the policy explicitly permits an existing application to leave a deactivated stage. The same ownership check applies when an Application or history row references a stage.
+
+PostgreSQL and SQLite can represent composite foreign keys, but Django does not provide a simple portable composite-FK mapping for this model. Adding database triggers or a third-party composite-field dependency would obscure the take-home's core logic, so cross-job consistency is deliberately an atomic service invariant rather than silently assumed from the duplicated `job_id`.
+
+### Stage renames, deactivation, and historical readability
+
+- `HiringStage.code` is an immutable stable key within a job. It is never reused for a different meaning.
+- `HiringStage.name` may be corrected for current recruiter display, but a history event should preserve `from_stage_name_snapshot` and `to_stage_name_snapshot` values captured at event creation. **Proposed improvement:** add these two bounded text columns to `ApplicationStageHistory` before migrations are written.
+- Deactivating a stage prevents new applications and new transitions into it unless explicitly allowed for cleanup. It does not delete the stage, break foreign keys, or remove history.
+- Existing applications currently in a deactivated stage can leave only through an explicit enabled transition. A stage used by an application or history row is not hard-deleted.
+- If a stage is renamed, APIs can return both the current stage relation and the historical snapshot so an audit timeline remains understandable even after later configuration changes.
+
+### Terminal stages, reopening, and backwards movement
+
+`is_terminal` describes the stage's normal outcome; it does not bypass transition validation. A rejection stage is terminal with `terminal_outcome = rejected`, while `Hired` may be terminal with `terminal_outcome = hired`. A reopen or backward path is a normal `StageTransition` row with `transition_kind = reopen` or `backward` and `reason_required = true`. No global `can_reopen` flag or implicit sort-order movement is used.
+
+The transition service rejects terminal-to-active movement unless that explicit edge exists. A rejection reason is required even when the destination is a terminal stage. Reopening records a new history row and never edits the prior rejection event.
+
+### Optimistic concurrency and atomic history
+
+Every stage mutation carries the caller's expected `Application.version` and expected current-stage ID. Inside `transaction.atomic()` the service validates the transition, then performs a conditional update equivalent to:
+
+```text
+UPDATE application
+SET current_stage_id = :to_stage, version = version + 1, updated_at = :now
+WHERE id = :application_id
+  AND current_stage_id = :expected_from_stage
+  AND version = :expected_version
+```
+
+Exactly one updated row is required. Zero rows becomes a conflict response (HTTP 409), and no history row is written. On success, the service inserts one immutable `ApplicationStageHistory` row in the same transaction; any insert failure rolls back the current-stage update. PostgreSQL may additionally use `select_for_update()`. SQLite's row-lock behavior differs, so the conditional update remains mandatory and a database-lock error is surfaced rather than silently retried.
+
+### Resume file and database consistency
+
+Local file storage is not transactional. The ingestion service must therefore:
+
+1. Validate file type, size, extension/content expectations, and safe generated storage name before persistence.
+2. Write the file to a private deterministic path before inserting the Application row. The download endpoint only exposes files referenced by a valid application record, so an unreferenced staged file is not public.
+3. Enter the database transaction, create the Application with the final relative path, and commit the initial history row.
+4. If validation or the database transaction fails, delete the newly written file and report cleanup failure loudly if deletion itself fails. Do not leave a successful-looking application pointing at a missing file.
+5. Provide a future reconciliation command that removes private files not referenced by an Application; crash recovery is the reason this is a documented operational boundary rather than an assumption.
+
+Writing the file before the database commit means a successful commit always has a file already present. A process crash can leave an unreferenced private file, but cannot make a committed application point to a file that has not been created. External resume URLs do not trigger downloads or file-storage side effects. Resume replacement is not a Milestone 02 workflow; if added later, it must use the same staged-write/rollback/reconciliation policy.
+
+### Why StageTransition is justified
+
+An ordered-stage-only model is sufficient for a linear toy pipeline, but it cannot express the actual assignment policies without hidden special cases: different jobs need different stages, rejection may be reachable from several active stages, reopening may return to a specific stage, and backward movement must require a reason. Explicit `StageTransition` rows make the allowed graph inspectable, backend validation straightforward, and policy changes data-driven. The additional table is therefore justified for this assignment; it is smaller and more understandable than a generic workflow designer.
+
 ## Entities and fields
 
 ### Applicant
