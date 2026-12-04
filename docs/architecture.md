@@ -2,75 +2,94 @@
 
 ## Status
 
-This is the initial architecture proposal for Milestone 01. The Django project shell and health endpoint are implemented; domain models, migrations, workflow APIs, frontend, and packaging remain intentionally deferred until review.
+Milestone 02 backend is implemented as a modular Django monolith. The React frontend, final Docker Compose packaging, unified static serving, and native bootstrap are deferred to the next milestone.
 
 ## System shape
 
-The product is a modular monolith:
-
 ```text
-React + TypeScript + Vite frontend
-             |
-             | same-origin REST /api/*
-             v
-Django application + Django Ninja API
-             |
-             | Django ORM and transaction.atomic()
-             v
-SQLite (native default) or PostgreSQL (Docker target)
-             |
-             +-- local private media storage for resume uploads
+Future React + TypeScript + Vite frontend
+                    |
+                    | same-origin REST /api/*
+                    v
+Django + Django Ninja API handlers
+                    |
+                    | typed Pydantic schemas
+                    v
+Recruitment services (ingestion, workflow, notes)
+                    |
+                    | Django ORM and transaction.atomic()
+                    v
+SQLite native default or PostgreSQL verification target
+                    |
+                    +-- private Django local media for uploaded resumes
 ```
 
-The public careers website is outside the system boundary. Local ingestion is a small API contract used for fictional demo data and manual evaluation; no scraping or production connector is present.
+The public careers website is outside the boundary. Local ingestion is a small API contract used for fictional data and manual evaluation; no scraping, production connector, or external resume fetcher exists.
 
 ## Backend modules
 
-- `backend/config/`: settings, URL routing, API construction, WSGI/ASGI entrypoints.
-- `backend/recruitment/`: bounded context for applicants, applications, jobs, stages, history, notes, ingestion, and future domain services.
-- `backend/manage.py`: Django command entrypoint.
-- Future `recruitment/services/`: application ingestion and stage transition logic where transaction and invariant handling belong.
-- Future `recruitment/api/`: typed Django Ninja schemas and route handlers; handlers should translate HTTP input/output and call services.
+- `backend/config/`: settings, environment-based database selection, URL routing, Ninja API construction, WSGI/ASGI entrypoints.
+- `backend/recruitment/models.py`: seven approved persistence entities, TextChoices, indexes, foreign keys, and portable checks.
+- `backend/recruitment/schemas.py`: typed request/response contracts and bounded input normalization.
+- `backend/recruitment/services.py`: Applicant resolution, profile validation, resume persistence, initial placement, transition validation, optimistic concurrency, atomic history, and notes.
+- `backend/recruitment/api.py`: HTTP handlers for jobs, applications, resumes, transitions, history, notes, and activity. Handlers do not accept authoritative actor/stage/version values beyond expected concurrency state.
+- `backend/recruitment/management/commands/seed_demo.py`: validated, idempotent configuration and fictional application seeding.
+- `backend/recruitment/migrations/`: one Django migration history shared by SQLite and PostgreSQL.
 
-The project uses a root `pyproject.toml` so the requested `uv run ...` evaluator commands resolve from `C:\\loagma`; the Django source remains under `backend/`. This is a deliberate evaluator-oriented variation from placing the project metadata inside `backend/`.
+The code deliberately avoids a repository layer, generic workflow engine, event bus, authentication subsystem, or microservice split.
 
 ## API boundary
 
-Django Ninja provides typed request/response schemas and generated OpenAPI documentation. The initial endpoint is `GET /api/health`. Future endpoints will use server-side filtering and pagination, consistent error envelopes, and explicit 404/409/422 behavior.
+Django Ninja generates OpenAPI at `/api/openapi.json` and Swagger UI at `/api/docs`. Stable service errors use `{error: {code, message}}` with 422 for invalid/business input, 404 for missing resources, 409 for stale workflow state, and 503 for known SQLite lock/busy contention. Pydantic/Ninja handles malformed typed request bodies.
 
-Authentication and authorization are intentionally absent. The application uses a server-side hardcoded demonstration actor for note/history records. Documentation must never describe this as production security.
+The main read path uses `select_related` for job, current stage, and applicant detail data. Applications use portable `icontains` search across submitted name/email/phone; no arbitrary substring B-tree optimization is claimed. Pagination is bounded to 100 records per page and ordered by submission timestamp plus UUID.
 
-## Transaction boundary
+## Domain boundaries and invariants
 
-The stage transition service will run inside one `transaction.atomic()` block:
+`Applicant` is likely identity; `Application` is a submission event with immutable snapshots. `Job` owns `HiringStage` and `StageTransition` configuration. Ordinary foreign keys preserve referential integrity but cannot compare the owner of two related stages with the transition/application job, so service validation enforces cross-job ownership.
 
-1. Load the application and verify the expected current stage/version.
-2. Verify an enabled `StageTransition` exists for the application's job.
-3. Require a reason when the transition row says so.
-4. Conditionally update `current_stage_id` and increment `version`.
-5. Insert `ApplicationStageHistory`.
-6. Commit; otherwise roll back both the current stage and history.
+Each application must have exactly one resume source. The service validates source count, HTTPS URLs, PDF extension/size/signature, profile requirements, and role-answer keys. The database check also covers the verified FileField empty-string/NULL representation. Uploaded files are written before the database transaction and removed on any persistence error; abrupt process termination may still leave an orphan.
 
-On PostgreSQL, `select_for_update()` may be used as an additional lock. Because SQLite does not provide equivalent row-lock behavior, the conditional version update remains the correctness check and a database-lock failure is surfaced rather than silently retried into an incorrect state.
+## Ingestion transaction
 
-## Database selection
+`create_application`:
 
-Native mode defaults to SQLite at a project-local path. Docker mode supplies PostgreSQL through environment variables. The application avoids PostgreSQL-only extensions and keeps migrations in one history. Legitimate differences, including SQLite write locking and limited row-lock semantics, are documented rather than hidden.
+1. validates PDF, URLs, resume-source exclusivity, job/profile fields, project links, and role answers;
+2. writes a uniquely named local PDF if an upload is supplied;
+3. enters `transaction.atomic()`;
+4. verifies the active job has exactly one active non-terminal initial stage;
+5. resolves or creates the normalized-email Applicant;
+6. creates the Application with submitted snapshots and server-selected initial stage;
+7. inserts the initial history snapshot;
+8. commits, or removes the newly written file when persistence fails.
+
+The client cannot choose current stage, stage version, actor, or audit timestamp. Seed code may provide deterministic fictional submission timestamps explicitly.
+
+## Stage transition transaction and concurrency
+
+`transition_application` runs in one `transaction.atomic()` block:
+
+1. load application and compare expected current stage/version;
+2. find an enabled transition for the application's job and expected source stage;
+3. validate stage ownership, destination activity, transition kind/outcome/direction, and required reason;
+4. conditionally update `current_stage_id` and increment `stage_version` only when both expected values still match;
+5. insert history using source/destination stage-name snapshots;
+6. commit both or roll back both.
+
+A stale expected stage/version returns HTTP 409 and no history. Notes do not increment the stage version. SQLite does not provide PostgreSQL row-lock equivalence; a lock/busy `OperationalError` is returned as a recoverable 503 rather than misreported as a conflict. The conditional update is the correctness guard on both databases.
 
 ## Resume handling
 
-Uploaded resumes use Django-managed local media with generated safe filenames, size/type validation, and a non-public download route. External resume URLs are validated as URLs and stored without downloading or proxying arbitrary content. The two sources are mutually exclusive per application, although a future controlled replacement flow may preserve a prior value in an audit record if required.
+Django local storage writes `media/resumes/<uuid>.<suffix>`; the service only accepts PDF, max 5 MiB, and a basic `%PDF-` signature. That signature check is not malware scanning. Resume paths are never returned to clients. The controlled resume endpoint returns an attachment with `application/pdf` and `X-Content-Type-Options: nosniff`. External HTTPS links are returned as metadata and never fetched by the server. There is no public `MEDIA_ROOT` route.
 
-## Frontend and evaluator serving
+## Database selection
 
-Development will use Vite with an `/api` proxy to Django. Evaluator mode will build static frontend assets and serve them from Django/WhiteNoise or an equivalent lightweight mechanism. API and resume routes must be excluded from client-side fallback handling. No persistent Node.js/Bun server is required in the final unified runtime.
+Without `DATABASE_URL`, settings use `data/db.sqlite3`. A `postgres://` or `postgresql://` URL selects Django's PostgreSQL backend through `psycopg`. The same migrations were applied to SQLite and a disposable PostgreSQL 17 Alpine container. PostgreSQL provides stronger concurrent locking; SQLite's coarser write locking is a documented local limitation. The model uses no PostgreSQL-only extension or type.
 
-## Runtime and operations
+## Seed and demo configuration
 
-Docker Compose is a local convenience, not deployment. The target stack contains Django, compiled static assets, PostgreSQL, migrations, fictional seed initialization, and persistent database/media volumes. Native bootstrap uses SQLite and is cross-platform where practical. Both modes must be explicitly marked verified only after actual execution.
+The management command creates two jobs, sixteen stages, twenty-five selective transitions, thirty-three applications, stage histories, and notes. It preserves existing seed records on rerun by stable fictional email/job/submission/source identity. It does not reset workflow decisions or delete manual data.
 
-## Deliberate non-decisions for this milestone
+## Future frontend/evaluator boundary
 
-- No authentication, authorization, email, background queue, cache, microservice, object storage, AI screening, scheduling, or deployment.
-- No frontend implementation before the data model/API contract review.
-- No formal automated test suite because the assignment excludes tests; manual functional verification remains required.
+The next milestone will add React/TypeScript/Vite with a Vite `/api` proxy, then a compiled same-origin evaluator mode. Client fallback must never intercept `/api/*` or resume endpoints. No persistent Bun/Node server should be required in the final unified runtime. Those packaging claims remain unimplemented until verified.

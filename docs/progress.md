@@ -1,49 +1,74 @@
 # Implementation Progress
 
-## Milestone 01 - project initialization and backend foundations
+## Milestone 01 - project initialization and architecture review
 
-**Status:** Completed for owner review. The milestone is merged into the root `main` checkout; no next-milestone work has started.
+**Status:** Complete and merged to `main` before Milestone 02.
 
-### Completed or prepared
+- Created `C:\loagma`, isolated worktrees, project documentation, root `pyproject.toml`, `.python-version`, `uv.lock`, and minimal Django/Django Ninja health API.
+- Recorded the written-brief versus observed Founding Engineer form discrepancy.
+- Installed and verified Bun 1.4.5, Node v24.17.0, Vite 8.4.1 smoke, Docker Desktop CLI 4.101.0, Docker Engine 29.10.1, and Docker Compose v5.8.1.
+- Created and pushed the authorized public repository `https://github.com/Safacts/loagma-hiring-desk`.
+- Approved schema corrections were carried into Milestone 02 rather than silently changing them.
 
-- Checked whether `C:\\loagma` existed; it was absent and no unrelated files were overwritten.
-- Initialized the local Git repository, created an isolated milestone worktree under the global agent-isolation rule, and merged the reviewed milestone commit into root `main` as `cf2e0eb`.
-- Inspected Git, Python, uv, Bun, Node.js, and Docker Compose availability.
-- Recorded the written-brief versus observed-form discrepancy in `ASSUMPTIONS.md`.
-- Created the initial requirements, assumptions, project instructions, README, architecture, data-model, and progress documents.
-- Proposed a concrete Applicant/Job/Application/Stage/Transition/History/Note relational model with a Mermaid ER diagram.
-- Prepared the minimal Django/Django Ninja project shell and health endpoint. `uv run python backend/manage.py check` passed on CPython 3.12.13; the running server returned 200 for `/api/health`, `/api/openapi.json`, and `/api/docs`.
+## Milestone 02 - approved complete backend
 
-### Intentionally deferred
+**Status:** Implemented and manually verified in isolated worktree `C:\loagma-dex-m02-backend` on branch `feat/milestone-02-backend`. Frontend and packaging remain deferred.
 
-- Domain models and migrations pending data-model review.
-- Application ingestion, discovery, stage progression, notes, seed data, and frontend workflows.
-- Docker Compose, production-like static serving, and full native bootstrap.
-- Automated test suite, which is excluded by the assignment; manual verification remains required.
+### Implemented
 
-### Next milestone recommendation
+- Seven approved UUID domain models: Applicant, Job, HiringStage, StageTransition, Application, ApplicationStageHistory, ApplicationNote.
+- PostgreSQL/SQLite-compatible migrations `0001_initial` and `0002` for the corrected FileField resume-source check.
+- Conditional unique active initial-stage constraint plus terminal/initial, outcome, self-loop, stage-version, history-snapshot, and non-empty-note checks.
+- `stage_version` optimistic concurrency semantics and atomic stage-history insertion.
+- Generic and Founding Engineer input profiles with explicit role-answer keys, bounded free-text `experience_text`, HTTPS URL validation, and unknown-key rejection.
+- 5 MiB PDF upload validation with extension, size, basic `%PDF-` signature, generated storage path, controlled attachment download, and failure cleanup.
+- External HTTPS resume links without server-side fetching.
+- Jobs/stages/application discovery/detail/ingestion/resume/stage/history/notes/activity APIs.
+- Idempotent `seed_demo` with two different pipelines, 33 fictional applications, 104 history records, 11 notes, 16 local PDFs, and 17 external resume links on a fresh database.
+- `docs/api.md` for frontend integration.
 
-After review, implement domain models and migrations first, then idempotent fictional seed data and the ingestion/read APIs. Verify two different job pipelines and transaction/error behavior before starting the React UI.
+### Actual verification evidence
 
-## Environment completion and architecture review handoff - 04-12-2026
+SQLite from the isolated worktree:
 
-### Environment completed
+- `python -m uv sync --locked` passed (the current shell exposes uv via `python -m uv`; normal evaluator command remains `uv`).
+- `manage.py check`, `compileall`, `migrate --noinput`, and `makemigrations --check --dry-run` passed.
+- `seed_demo` twice: first `created=33, notes_created=11`; second `created=0, existing_preserved=33, notes_created=0`.
+- Final seeded counts: 24 Applicants, 2 Jobs, 16 HiringStages, 25 StageTransitions, 33 Applications, 104 ApplicationStageHistory records, 11 ApplicationNotes.
+- HTTP 200 verified for health, OpenAPI, docs, jobs, stages, list, detail, history, and activity.
+- Search/filter/pagination and combined candidate/job filtering returned expected matching totals.
+- JSON generic ingestion returned 201; Founding profile missing answer, unknown role key, missing resume, and HTTP resume URL returned 422.
+- Multipart local PDF ingestion returned 201. Resume download returned 200, `application/pdf`, attachment filename `resume.pdf`, `X-Content-Type-Options: nosniff`, and 643-byte response for a seeded fictional PDF. External resume endpoint returned link metadata without fetching.
+- Note creation returned 201; blank note returned 422.
+- Valid stage transition returned 200 and incremented version; stale request returned 409; missing rejection reason returned 422; cross-job target and unconfigured terminal bypass returned 422; configured rejection and reopening both returned 200; temporarily disabling a transition produced 422 and was restored.
+- Direct database checks rejected duplicate active initial stage, terminal initial stage, zero stage version, no resume source, and both resume sources.
+- Reapplication verification reused one Applicant, created two Applications for the same job, preserved the first application's snapshots, and updated only current Applicant display values.
+- Forced history insertion failure proved stage, version, and history rolled back together.
+- Restarted the local server and re-read persisted seed data.
 
-- Installed Bun 1.4.5 using the official `https://bun.sh/install.ps1` PowerShell installer. The installer added `C:\\Users\\aadi\\.bun\\bin` to the user PATH.
-- Installed Docker Desktop from the official Docker signed installer at `https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe`. The installer signature was valid for Docker Inc. The installed Docker Desktop CLI plugin reports 4.101.0, Docker Engine reports 29.10.1, and Docker Compose reports v5.8.1.
-- Corrected the Docker user-PATH entry written by the installer from the truncated `C:\\Program Files\\Docker\\Docker\\resour` value to `C:\\Program Files\\Docker\\Docker\\resources\\bin`. No unrelated user-PATH entries were changed.
-- Started Docker Desktop successfully. `docker info` returned a live `desktop-linux` daemon, and `docker run --rm hello-world` completed with exit code 0 after the Docker credential-helper path was made available in the verification shell.
-- Bun/Node/Vite compatibility smoke passed with Bun 1.4.5, Node v24.17.0, and `bunx --bun vite@latest --version` reporting Vite 8.4.1.
+PostgreSQL:
 
-### Backend re-verification
+- Started only the named disposable `loagma-postgres-m02` container with official `postgres:17-alpine` on port 55432.
+- Applied all migrations, ran Django checks, and ran `seed_demo` twice with the same counts/idempotency result.
+- Exercised service ingestion and a stage transition against PostgreSQL: application created, stage advanced to Screening with version 2, and two history rows existed.
+- Removed only the named disposable container after verification. No unrelated Docker resources were modified.
 
-- `uv sync --locked`, `uv run python backend/manage.py check`, backend compilation, and `git diff --check` passed from the root checkout.
-- Manual root-server checks returned HTTP 200 for `/api/health`, `/api/openapi.json`, and `/api/docs`. The 18 unapplied built-in Django migrations remain accepted at this milestone; domain migrations are still deferred.
+### Defects found and corrected
 
-### Schema review clarifications
+1. Django's Python-side FileField constraint validation saw an absent file as a `FieldFile` empty string and rejected valid external URLs. Service field validation now skips duplicate Python constraint evaluation, while the database check correctly handles empty-string/NULL representation.
+2. The initial route order allowed `POST /api/applications/upload` to be captured by the detail route and return 405. The upload route now precedes the detail route; multipart creation returned 201 after the correction.
+3. Documentation was updated from proposal language to implemented schema/API/verification language.
 
-`docs/data-model.md` now contains an explicitly marked review-clarifications section covering defaults, portable database CHECK constraints, service-level validation, StageTransition cross-job ownership, stage rename/deactivation history snapshots, terminal/reopen/backward rules, optimistic concurrency, atomic history insertion, local resume-file/database consistency, and the justification for StageTransition over ordered stages. The original entity proposal was retained; the history-label snapshot columns are presented as a proposed improvement rather than silently treated as approved.
+### Known limitations
 
-### Next action
+- No authentication or authorization; the application is local-demo-only.
+- No automated tests by assignment exclusion; verification is manual and command-driven.
+- Cross-table job/stage ownership rules are service-level, not ordinary foreign-key constraints.
+- SQLite locking differs from PostgreSQL and can return 503 under contention.
+- Basic PDF signature validation is not malware scanning; abrupt failures can orphan files.
+- Seed command does not reconcile arbitrary manual configuration edits.
+- Frontend, Docker Compose packaging, unified static assets, and native bootstrap are not implemented yet.
 
-Stop for ChatGPT/Aadi schema review. Do not implement domain models or migrations until the review authorizes Milestone 02.
+## Next milestone recommendation
+
+Implement the React/TypeScript/Vite recruiter interface against the documented API. Start with application list/detail, server-side search/filter/pagination, stage transition dialog using returned permissions/version, resume links/download, notes, and unified activity timeline. Keep frontend state aligned with the response schemas and preserve the API as the source of truth for workflow rules.

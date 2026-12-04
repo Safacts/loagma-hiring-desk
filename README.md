@@ -1,56 +1,118 @@
 # Loagma Hiring Desk
 
-A focused local hiring administration system for the Loagma Founding Engineer take-home assignment.
+A focused local hiring administration backend for the Loagma Founding Engineer take-home assignment.
 
-> This repository is a local demonstration. It is not connected to Loagma production, is not secure for public deployment, and must not receive real applicant information.
+> This repository is a fictional local demonstration. It is not connected to Loagma production, is not secure for public deployment, and must not receive real applicant information.
 
 ## Current status
 
-Milestone 01 establishes the requirements, assumptions, relational data model proposal, and a minimal Django + Django Ninja backend health API. Domain models, migrations, frontend workflows, Docker packaging, and full native bootstrap are intentionally deferred until the data model is reviewed.
+Milestone 02 backend is implemented and manually verified on SQLite and disposable PostgreSQL 17:
 
-## Planned workflows
+- Seven approved Django domain models and migrations.
+- Idempotent `seed_demo` data for Founding Engineer and Sales Executive pipelines.
+- Django Ninja OpenAPI API for jobs, applications, ingestion, resumes, stage changes, history, notes, and activity.
+- Atomic stage mutation with conditional `stage_version` concurrency protection.
+- Local PDF resume storage and validated external HTTPS resume links.
 
-1. Discover and review applications with search, filters, pagination, resume access, and role-specific answers.
-2. Progress applications through job-specific, data-driven hiring stages with validated atomic history.
-3. Add application-specific internal notes and review activity.
+The React frontend, final Docker Compose packaging, unified static serving, and native bootstrap remain the next milestone. No automated test suite is included because the assignment excludes it.
 
-A local ingestion API and idempotent fictional seed data will support the reviewer experience.
+## Prerequisites
+
+- Python 3.12 and [uv](https://docs.astral.sh/uv/).
+- Docker Desktop is optional for PostgreSQL verification and is not needed for native SQLite mode.
+- Bun and Node.js are frontend-milestone prerequisites; Bun 1.4.5 and Node v24.17.0 are installed on the development workstation. Bun and Docker are project implementation choices, not Loagma requirements.
+
+## Native backend verification
+
+Run all commands from `C:\loagma` or another checkout root containing `pyproject.toml`:
+
+```powershell
+uv sync --locked
+uv run python backend/manage.py migrate
+uv run python backend/manage.py check
+uv run python backend/manage.py seed_demo
+uv run python backend/manage.py runserver 127.0.0.1:8000
+```
+
+The default database is `data/db.sqlite3`. The seed command is non-destructive and idempotent. Running it twice creates 33 fictional applications on a fresh database and does not duplicate them or overwrite stage decisions and notes.
+
+## API
+
+The API is available under `/api` and has generated documentation at `/api/docs` and `/api/openapi.json`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Service health. |
+| GET | `/api/jobs` | Active jobs. |
+| GET | `/api/jobs/{job_id}/stages` | Active stages for a job. |
+| GET | `/api/applications` | Search/filter/sort/paginate applications. |
+| GET | `/api/applications/{id}` | Full application review detail and allowed transitions. |
+| POST | `/api/applications` | JSON generic or Founding Engineer-profile ingestion with external resume URL. |
+| POST | `/api/applications/upload` | Multipart generic ingestion with a local PDF. |
+| GET | `/api/applications/{id}/resume` | Attachment download for local PDF or link metadata for external resume. |
+| PATCH | `/api/applications/{id}/stage` | Validated atomic stage transition. |
+| GET | `/api/applications/{id}/history` | Chronological stage history. |
+| GET/POST | `/api/applications/{id}/notes` | List or append internal notes. |
+| GET | `/api/applications/{id}/activity` | Unified stage/note timeline. |
+
+Example generic JSON submission:
+
+```json
+{
+  "full_name": "Fictional Candidate",
+  "email": "candidate@example.test",
+  "phone": "+91 90000 00000",
+  "job_slug": "sales-executive",
+  "profile": "generic",
+  "resume_url": "https://example.test/resumes/candidate.pdf",
+  "experience_text": "2.5 years",
+  "project_links": [],
+  "role_answers": {}
+}
+```
+
+Example stage mutation:
+
+```json
+{
+  "target_stage_id": "<configured-stage-uuid>",
+  "expected_stage_id": "<current-stage-uuid>",
+  "expected_stage_version": 1,
+  "reason": null
+}
+```
+
+The server supplies the actor and audit timestamp. A stale stage/version returns HTTP 409. Invalid input/business rules return a stable error envelope such as:
+
+```json
+{"error": {"code": "transition_reason_required", "message": "A reason is required for this transition."}}
+```
+
+## Demo pipelines
+
+- **Founding Engineer:** Applied -> Screening -> Take-home Assessment -> Technical Call -> Offer -> Hired, with configured rejection, withdrawal, backward, and reopening paths.
+- **Sales Executive:** Applied -> Screening -> Sales Assessment -> Manager Interview -> Offer -> Hired, with a different transition graph.
+
+Seed records use `example.test`, fictional names, generated small PDF files, and illustrative external URLs. External URLs are not fetched and are not claimed to be accessible resumes.
 
 ## Repository layout
 
 ```text
-backend/           Django project and recruitment app
-frontend/          React/Vite application (deferred in Milestone 01)
-docs/              architecture, data model, and progress notes
-bootstrap.py       native setup entrypoint (planned with the frontend milestone)
-pyproject.toml     locked Python project metadata
-docker-compose.yml planned Docker execution mode
+backend/config/                         Django settings, routing, Ninja API
+backend/recruitment/models.py           seven approved domain models
+backend/recruitment/schemas.py          typed API contracts
+backend/recruitment/services.py         ingestion and workflow business logic
+backend/recruitment/api.py              HTTP handlers
+backend/recruitment/management/         seed_demo command
+backend/recruitment/migrations/         Django migrations
+docs/                                   architecture, data model, API, progress
+data/.gitkeep                           native SQLite directory marker
+pyproject.toml / uv.lock                 locked Python dependencies
+frontend/                               reserved for the React milestone
 ```
 
-## Prerequisites
+## Scope and limitations
 
-Target prerequisites are Python 3.12, uv, Bun, Node.js build tooling as required by the chosen Vite plugins, and Docker Compose for the container mode. As of 04-12-2026, Git, Node.js, uv-managed Python 3.12.13, Bun 1.4.5, Docker Desktop 4.101.0, Docker Engine 29.10.1, and Docker Compose v5.8.1 are available. Bun/Vite execution and a `hello-world` container were smoke-verified. The full project frontend and Docker Compose stack remain unimplemented and unverified until later milestones.
+Authentication, authorization, real email, production integration/deployment, public careers-site rebuilding, automated tests, tags, interview scheduling, AI ranking, workflow designers, and advanced analytics are intentionally excluded. The hardcoded `demo-admin` actor is only for local demonstration. Local PDF validation checks extension, size, and a basic signature; it is not malware scanning. No public media route exposes uploaded resumes.
 
-## Intended commands
-
-### Docker mode (planned)
-
-```powershell
-docker compose up --build
-```
-
-### Native mode (planned)
-
-```powershell
-uv run bootstrap.py
-```
-
-Individual backend commands will be documented after domain initialization. Do not treat these target commands as verified in Milestone 01.
-
-## Design direction
-
-The backend is a modular Django monolith with Django Ninja REST APIs, Django ORM transactions, SQLite as the native fallback, and PostgreSQL in Docker. The frontend will be a separate React/TypeScript/Vite application built into static assets and served alongside Django in evaluator mode. See `docs/architecture.md`, `docs/data-model.md`, and `ASSUMPTIONS.md`.
-
-## Review boundary
-
-No production credentials, public submission, remote GitHub repository, deployment, or real applicant data is included. A reviewer should inspect the proposed model and assumptions before the next milestone implements domain tables and APIs.
+See `REQUIREMENTS.md`, `ASSUMPTIONS.md`, `docs/data-model.md`, `docs/architecture.md`, and `docs/api.md` for the implementation boundary and rationale.
