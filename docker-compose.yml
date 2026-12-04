@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: loagma
+      POSTGRES_USER: loagma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-loagma_local_only}
+    expose:
+      - "5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loagma -d loagma"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://loagma:${POSTGRES_PASSWORD:-loagma_local_only}@db:5432/loagma
+      MEDIA_ROOT: /app/media
+      STATIC_ROOT: /app/staticfiles
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - resume_media:/app/media
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  resume_media:
