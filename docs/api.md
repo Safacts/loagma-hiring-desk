@@ -2,6 +2,8 @@
 
 Base path: `/api`. OpenAPI: `/api/openapi.json`; Swagger UI: `/api/docs`. Authentication is intentionally absent and all activity uses the server-side demonstration actor.
 
+The React UI uses relative `/api` requests through `frontend/src/lib/api.ts`. In Vite development, `/api` is proxied to Django. In compiled evaluator mode, Django and the frontend share the same origin.
+
 ## Common errors
 
 Business validation and invalid transitions return HTTP 422:
@@ -98,3 +100,5 @@ A successful HTTP 200 response returns `application_id`, the new `current_stage`
 - for a local PDF, returns an attachment named `resume.pdf`, `Content-Type: application/pdf`, and `X-Content-Type-Options: nosniff`;
 - for an external URL, returns JSON link metadata and does not fetch the URL;
 - for missing local storage, returns a safe domain error without exposing a filesystem path.
+
+Unknown API paths return a JSON 404 error rather than the React shell. Unknown extensionless non-API browser paths may receive the compiled React shell for client-side routing; static, media, admin, and file-like paths are never handled by the SPA fallback.
