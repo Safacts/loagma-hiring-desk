@@ -104,7 +104,7 @@ This recommendation was completed by Milestone 03 below.
 
 ## Milestone 04 - Docker Compose and native execution
 
-**Status:** Implementation complete in the same isolated worktree; runtime verification is pending the Docker build/start and native bootstrap runs recorded below.
+**Status:** Implemented and manually verified in the same isolated worktree.
 
 ### Implemented
 
@@ -113,3 +113,12 @@ This recommendation was completed by Milestone 03 below.
 - `docker/entrypoint.sh` waits for PostgreSQL, runs migrations, collects static assets, seeds fictional data idempotently, and starts the unified Django application without a persistent Bun/Node server.
 - Portable `bootstrap.py` for locked uv sync, Bun lockfile installation, frontend build, relative native data/media/static directories, migrations, collectstatic, seed, and native Django startup. It recognizes the standard Windows user Bun install path when Bun is not on `PATH`.
 - README, requirements, assumptions, architecture, and API documentation updated with both startup modes, storage semantics, local-only security boundary, and destructive `down -v` warning.
+
+### Actual verification evidence
+
+- Docker Compose build passed using the committed multi-stage Dockerfile. The first build attempt exposed only a workstation PATH issue for Docker Desktop's credential helper; rerunning with the already-installed official Docker resources directory on the command PATH succeeded. No system configuration was changed.
+- `docker compose up -d` applied all migrations, collected 130 static files, seeded 33 applications/11 notes, and reached healthy app/database states. The PostgreSQL service published no host port; the app published only `127.0.0.1:8000`.
+- Docker API/UI smoke passed for health, 33-application discovery, Swagger docs, compiled frontend route, upload/download of a temporary fictional PDF, note creation, a forward stage change (version 1→2), and a stale repeat mutation (409). The temporary application, note/history records, and media file were removed explicitly; the Docker database returned to 33 applications, 11 notes, 104 histories, and 16 resume files.
+- `docker compose restart app` and `docker compose up -d --force-recreate app` preserved the seeded records, a stage decision at Screening/version 2, three activity events, and the uploaded resume before the temporary verification record was removed. The startup logs showed `created=0, existing_preserved=33, notes_created=0` on rerun.
+- Native `python -m uv run bootstrap.py` (equivalent to the documented `uv run bootstrap.py` where the uv executable is on PATH) passed Bun lockfile installation, Vite build, SQLite migrations, collectstatic, seed, and unified Django startup. Browser/API smoke returned frontend 200 and 33 applications. A second bootstrap preserved the same 33 applications and exited cleanly on Ctrl+C.
+- Compose-managed volumes remained present after `docker compose down` and were not removed with `down -v`.
