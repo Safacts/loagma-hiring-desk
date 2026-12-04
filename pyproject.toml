@@ -2,10 +2,11 @@
 name = "loagma-hiring-desk"
 version = "0.1.0"
 description = "Local hiring administration take-home for Loagma."
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "Django>=5.2,<5.3",
     "django-ninja>=1.4,<2.0",
+    "psycopg[binary]>=3.2,<4.0",
 ]
 
 [dependency-groups]

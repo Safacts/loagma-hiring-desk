@@ -1,246 +1,163 @@
-# Data Model Proposal
+# Loagma Hiring Desk - Implemented Data Model
 
-## Status
+**Status:** Milestone 02 implementation. This document describes the schema in `backend/recruitment/models.py` and migrations `0001_initial` and `0002...`. Cross-table workflow rules remain service validations because ordinary foreign keys cannot compare two unrelated foreign-key owners.
 
-Proposed for review before domain models and migrations are implemented. This document is the source of truth for the initial relational design; it intentionally contains no migration code in Milestone 01.
+## Design summary
 
-## Design principles
+The model separates a likely person (`Applicant`) from a submission (`Application`). One applicant can submit multiple applications to one or more jobs. Each application keeps immutable submission snapshots, its own resume and role answers, and its current job-owned hiring stage. Jobs own stages and an explicit transition graph. Stage history is append-only and keeps stage-name snapshots so later display-name edits do not rewrite historical meaning. Notes are application-specific and append-only.
 
-1. Keep Applicant identity separate from an Application submission.
-2. Permit reapplications and preserve submitted snapshots.
-3. Make job pipelines data-driven through stages and explicit transitions.
-4. Keep common search/review fields relational and role-specific open answers in a validated JSON object.
-5. Protect historical records by default and avoid destructive UI flows.
-6. Use Django-portable types and constraints that behave on both PostgreSQL and SQLite.
+`StageTransition` is justified here instead of an ordered-stage-only model. Ordering is useful for display and validating a normal forward/backward direction, but it cannot safely represent different job pipelines, rejection, withdrawal, reopening, reason requirements, or selectively disabled paths. The table is a small inspectable graph, not a generic workflow designer.
 
-## Review clarifications and proposed improvements
-
-The following clarifications make the initial proposal explicit without authorizing domain-model implementation yet. They preserve the original entity boundaries and are marked as implementation guidance for Milestone 02 review.
-
-### Defaults
-
-- All UUID primary keys default to a server-side `uuid4` value and are not client-supplied as identity keys.
-- `created_at`, `updated_at`, `submitted_at`, and activity timestamps default to the timezone-aware server clock. `updated_at` changes on each accepted mutation.
-- `Job.is_active`, `HiringStage.is_active`, `StageTransition.is_enabled`, and `StageTransition.reason_required` default to `true`, `true`, `true`, and `false` respectively unless seed data explicitly says otherwise.
-- `HiringStage.is_initial`, `HiringStage.is_terminal`, and `Application` optional fields default to `false`/`NULL` as appropriate. `sort_order` is explicitly supplied by seed/configuration rather than inferred from row order.
-- `Application.version` defaults to `1` and must remain positive.
-- `Application.answer_schema_version` defaults to `1`.
-- `Application.source` defaults to `local_api` for ingestion; seed commands explicitly use `seed`.
-- `project_links` defaults to an empty JSON list and `role_answers` defaults to an empty JSON object after schema validation. The database must not receive ambiguous null/list/object shapes.
-- Absent resume sources are normalized to database `NULL`, not an empty string, before the exactly-one-source check is evaluated.
-
-### Database-enforced constraints versus service validation
-
-The implementation should use database constraints where a row-local, portable rule is clear, and application services where a rule spans rows or requires file/JSON semantics.
-
-**Database constraints / indexes:** primary keys; foreign keys; `Applicant.email_normalized` unique; `Job.slug` unique; `(HiringStage.job_id, code)` unique; `(StageTransition.from_stage_id, to_stage_id)` unique; `Application.version >= 1`; `Application.years_experience IS NULL OR years_experience >= 0`; non-negative stage `sort_order`; `StageTransition.from_stage_id <> to_stage_id`; non-empty bounded note bodies at the API/model layer; and the normalized resume-source invariant `(resume_file IS NOT NULL) <> (resume_url IS NOT NULL)` when absent file paths are stored as `NULL`. Composite query indexes are described under each entity.
-
-**Application-service validation:** exactly one active initial stage per Job; stage/job ownership for `Application.current_stage`, `StageTransition.from_stage`, `StageTransition.to_stage`, and history rows; transition kind compatibility; reason requirements; role-answer key/schema validation; URL and uploaded-file content validation; initial-stage creation; immutable history; actor assignment; and the conditional version update. A portable SQL CHECK constraint cannot safely compare the `job_id` of two separate foreign-key rows, and JSON object keys/files require typed application validation.
-
-The service must validate cross-row rules inside the same transaction used for the mutation. Model `clean()` validation is useful for administrative tooling, but it is not the sole protection for API writes.
-
-### Stage ownership and cross-job restrictions
-
-`StageTransition.job_id` is retained as an explicit ownership/scope column. The transition service loads both stage rows and rejects the record unless `from_stage.job_id == to_stage.job_id == transition.job_id`; it also rejects transitions involving inactive stages unless the policy explicitly permits an existing application to leave a deactivated stage. The same ownership check applies when an Application or history row references a stage.
-
-PostgreSQL and SQLite can represent composite foreign keys, but Django does not provide a simple portable composite-FK mapping for this model. Adding database triggers or a third-party composite-field dependency would obscure the take-home's core logic, so cross-job consistency is deliberately an atomic service invariant rather than silently assumed from the duplicated `job_id`.
-
-### Stage renames, deactivation, and historical readability
-
-- `HiringStage.code` is an immutable stable key within a job. It is never reused for a different meaning.
-- `HiringStage.name` may be corrected for current recruiter display, but a history event should preserve `from_stage_name_snapshot` and `to_stage_name_snapshot` values captured at event creation. **Proposed improvement:** add these two bounded text columns to `ApplicationStageHistory` before migrations are written.
-- Deactivating a stage prevents new applications and new transitions into it unless explicitly allowed for cleanup. It does not delete the stage, break foreign keys, or remove history.
-- Existing applications currently in a deactivated stage can leave only through an explicit enabled transition. A stage used by an application or history row is not hard-deleted.
-- If a stage is renamed, APIs can return both the current stage relation and the historical snapshot so an audit timeline remains understandable even after later configuration changes.
-
-### Terminal stages, reopening, and backwards movement
-
-`is_terminal` describes the stage's normal outcome; it does not bypass transition validation. A rejection stage is terminal with `terminal_outcome = rejected`, while `Hired` may be terminal with `terminal_outcome = hired`. A reopen or backward path is a normal `StageTransition` row with `transition_kind = reopen` or `backward` and `reason_required = true`. No global `can_reopen` flag or implicit sort-order movement is used.
-
-The transition service rejects terminal-to-active movement unless that explicit edge exists. A rejection reason is required even when the destination is a terminal stage. Reopening records a new history row and never edits the prior rejection event.
-
-### Optimistic concurrency and atomic history
-
-Every stage mutation carries the caller's expected `Application.version` and expected current-stage ID. Inside `transaction.atomic()` the service validates the transition, then performs a conditional update equivalent to:
-
-```text
-UPDATE application
-SET current_stage_id = :to_stage, version = version + 1, updated_at = :now
-WHERE id = :application_id
-  AND current_stage_id = :expected_from_stage
-  AND version = :expected_version
-```
-
-Exactly one updated row is required. Zero rows becomes a conflict response (HTTP 409), and no history row is written. On success, the service inserts one immutable `ApplicationStageHistory` row in the same transaction; any insert failure rolls back the current-stage update. PostgreSQL may additionally use `select_for_update()`. SQLite's row-lock behavior differs, so the conditional update remains mandatory and a database-lock error is surfaced rather than silently retried.
-
-### Resume file and database consistency
-
-Local file storage is not transactional. The ingestion service must therefore:
-
-1. Validate file type, size, extension/content expectations, and safe generated storage name before persistence.
-2. Write the file to a private deterministic path before inserting the Application row. The download endpoint only exposes files referenced by a valid application record, so an unreferenced staged file is not public.
-3. Enter the database transaction, create the Application with the final relative path, and commit the initial history row.
-4. If validation or the database transaction fails, delete the newly written file and report cleanup failure loudly if deletion itself fails. Do not leave a successful-looking application pointing at a missing file.
-5. Provide a future reconciliation command that removes private files not referenced by an Application; crash recovery is the reason this is a documented operational boundary rather than an assumption.
-
-Writing the file before the database commit means a successful commit always has a file already present. A process crash can leave an unreferenced private file, but cannot make a committed application point to a file that has not been created. External resume URLs do not trigger downloads or file-storage side effects. Resume replacement is not a Milestone 02 workflow; if added later, it must use the same staged-write/rollback/reconciliation policy.
-
-### Why StageTransition is justified
-
-An ordered-stage-only model is sufficient for a linear toy pipeline, but it cannot express the actual assignment policies without hidden special cases: different jobs need different stages, rejection may be reachable from several active stages, reopening may return to a specific stage, and backward movement must require a reason. Explicit `StageTransition` rows make the allowed graph inspectable, backend validation straightforward, and policy changes data-driven. The additional table is therefore justified for this assignment; it is smaller and more understandable than a generic workflow designer.
-
-## Entities and fields
+## Entity and field tables
 
 ### Applicant
 
-**Purpose:** A likely person identity shared by multiple applications.
+**Purpose:** Likely applicant identity shared by applications.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated by Django; SQLite stores it in a portable text representation. |
-| `full_name` | varchar(200) | yes | Current normalized display name; application snapshot preserves submitted value. |
-| `email` | varchar(320) | yes | Current display value. |
-| `email_normalized` | varchar(320), unique | yes | Trimmed and case-folded identity key. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable generated identity. |
+| `full_name` | varchar(200) | yes | Current display value. |
+| `email` | varchar(320) | yes | Current display value; Django EmailField validation. |
+| `email_normalized` | varchar(320) | yes | Trimmed and case-folded; unique identity key. |
 | `phone` | varchar(40) | yes | Current display value. |
-| `phone_normalized` | varchar(40) | yes | Search/duplicate hint; not unique because shared numbers are possible. |
-| `created_at` | timezone-aware datetime | yes | Server generated. |
-| `updated_at` | timezone-aware datetime | yes | Server generated. |
+| `phone_normalized` | varchar(40) | yes | Digits-oriented duplicate/search hint; not unique. |
+| `created_at` | timestamptz/datetime | yes / server | Timezone-aware. |
+| `updated_at` | timestamptz/datetime | yes / server | Timezone-aware auto-update. |
 
-Indexes: unique `email_normalized`; index `phone_normalized`; optional name index for database-assisted search.
-Deletion: `PROTECT` while applications refer to the applicant.
-Invariant: identity lookup uses normalized email; it never prevents a new Application.
+Indexes: unique index on `email_normalized`; `phone_normalized` index; Django foreign-key indexes are automatic where applicable. Deletion: `PROTECT` from applications. Business rule: later submissions may update current display fields, never past application snapshots. Database uniqueness protects concurrent identity creation; the service retries a likely race and re-reads the normalized email.
 
 ### Job
 
-**Purpose:** A position to which applications are submitted.
+**Purpose:** Position receiving applications.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `slug` | varchar(120), unique | yes | Stable ingestion/filter key, e.g. `founding-engineer`. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable generated identity. |
+| `slug` | varchar(120) | yes | Unique stable ingestion/filter key. |
 | `title` | varchar(200) | yes | Display title. |
-| `description` | text | no | Internal/local description. |
-| `is_active` | boolean | yes | Deactivate instead of deleting used jobs. |
-| `created_at` | timezone-aware datetime | yes | Server generated. |
-| `updated_at` | timezone-aware datetime | yes | Server generated. |
+| `description` | text | no / empty | Local internal description. |
+| `is_active` | boolean | yes / true | Inactive jobs reject new applications. |
+| `created_at` | timestamptz/datetime | yes / server | Timezone-aware. |
+| `updated_at` | timestamptz/datetime | yes / server | Timezone-aware auto-update. |
 
-Indexes: unique slug; `(is_active, title)`.
-Deletion: `PROTECT` once referenced by applications/stages; no delete endpoint in scope.
+Indexes: unique `slug`; `(is_active, title)` for active job listing. Deletion: `PROTECT` after stages, transitions, or applications reference the job. No mutation API is exposed in this milestone.
 
 ### HiringStage
 
-**Purpose:** A stage owned by one Job.
+**Purpose:** Job-owned stage configuration and display ordering.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `job_id` | FK Job | yes | Stage ownership boundary. |
-| `code` | varchar(80) | yes | Stable per-job key. |
-| `name` | varchar(120) | yes | Recruiter-facing name. |
-| `sort_order` | positive integer | yes | Display ordering only; not sufficient to authorize transitions. |
-| `is_initial` | boolean | yes | Exactly one active initial stage per job. |
-| `is_terminal` | boolean | yes | Terminal display state; transitions still govern behavior. |
-| `terminal_outcome` | enum/text nullable | no | `hired`, `rejected`, `withdrawn`, or null. |
-| `is_active` | boolean | yes | Deactivation preserves history. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable stage reference. |
+| `job_id` | UUID FK Job | yes | `PROTECT`; ownership boundary. |
+| `code` | varchar(80) | yes | Unique within job; stable configuration key. |
+| `name` | varchar(120) | yes | Recruiter-facing display name. |
+| `sort_order` | positive integer | yes | Display/direction hint, not permission by itself. |
+| `is_initial` | boolean | yes / false | Active initial candidate placement stage. |
+| `is_terminal` | boolean | yes / false | Terminal display/outcome marker. |
+| `terminal_outcome` | varchar(20), nullable | no / NULL | `hired`, `rejected`, `withdrawn`, or NULL. |
+| `is_active` | boolean | yes / true | Deactivation preserves history. |
 
-Constraint: unique `(job_id, code)` and at most one `is_initial=true` per job enforced by application validation because a portable conditional unique constraint is less predictable across SQLite versions.
-Deletion: `PROTECT` when referenced by Application or history.
-Invariant: an Application's current stage must belong to its Job.
+Constraints:
+
+- unique `(job_id, code)`;
+- conditional unique `(job_id)` where `is_initial=true AND is_active=true`, enforcing at most one active initial stage per job;
+- `is_initial=true` requires `is_active=true`;
+- `is_initial=true` requires `is_terminal=false`;
+- terminal stages require non-null `terminal_outcome`;
+- non-terminal stages require null `terminal_outcome`;
+- non-null outcomes must be one of the three `TerminalOutcome` values.
+
+The service additionally requires exactly one active, non-terminal initial stage before ingestion. This is a cross-row rule and cannot be expressed by the row-local checks. `PROTECT` is used from jobs, applications, transitions, and history so historical stage references remain valid. Renaming or deactivating a stage does not rewrite history snapshots.
 
 ### StageTransition
 
-**Purpose:** An explicit permitted edge in a job pipeline. This additional entity is justified because ordering alone cannot represent skips, backwards moves, rejection, or reopening safely.
+**Purpose:** Explicit permitted graph edge owned by one job.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `job_id` | FK Job | yes | Denormalized owner for scoped queries and validation. |
-| `from_stage_id` | FK HiringStage | yes | Source stage. |
-| `to_stage_id` | FK HiringStage | yes | Destination stage. |
-| `transition_kind` | enum/text | yes | `forward`, `backward`, `reject`, `reopen`, or `withdraw`. |
-| `reason_required` | boolean | yes | Backend enforces this, not only the UI. |
-| `is_enabled` | boolean | yes | Allows policy changes without deleting history. |
-| `label` | varchar(120) | no | Optional UI explanation. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable transition reference. |
+| `job_id` | UUID FK Job | yes | `PROTECT`; scoped transition owner. |
+| `from_stage_id` | UUID FK HiringStage | yes | `PROTECT`; source stage. |
+| `to_stage_id` | UUID FK HiringStage | yes | `PROTECT`; destination stage. |
+| `transition_kind` | varchar(20) | yes | `forward`, `backward`, `reject`, `reopen`, `withdraw`. |
+| `reason_required` | boolean | yes / false | Configuration-level reason requirement. |
+| `is_enabled` | boolean | yes / true | Disable path without deleting history/configuration. |
+| `label` | varchar(120) | no / empty | UI explanation. |
 
-Constraint: unique `(from_stage_id, to_stage_id)`; service validation requires both stages and `job_id` to agree.
-Deletion: `PROTECT` after history exists; disabling is preferred.
+Constraints: unique `(from_stage_id, to_stage_id)`; source and destination cannot be the same stage. Ordinary foreign keys cannot enforce that `job_id`, `from_stage.job_id`, and `to_stage.job_id` match, so the service enforces cross-job ownership before mutation. Service policy also validates kind/outcome/direction, destination activity, and reason. There is no unrestricted pipeline editing endpoint.
 
 ### Application
 
-**Purpose:** One submission by an Applicant for one Job. This is the primary review record and may exist more than once for the same applicant/job pair.
+**Purpose:** One submission by an applicant for one job.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `applicant_id` | FK Applicant | yes | Identity link. |
-| `job_id` | FK Job | yes | Applied position. |
-| `current_stage_id` | FK HiringStage | yes | Must belong to the same job. |
-| `version` | positive integer | yes | Starts at 1; conditional stage updates detect conflicts. |
-| `submitted_at` | timezone-aware datetime | yes | Sort/filter field. |
-| `updated_at` | timezone-aware datetime | yes | Server generated. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable submission identity. |
+| `applicant_id` | UUID FK Applicant | yes | `PROTECT`. |
+| `job_id` | UUID FK Job | yes | `PROTECT`; target job. |
+| `current_stage_id` | UUID FK HiringStage | yes | `PROTECT`; must belong to job by service validation. |
+| `stage_version` | positive integer | yes / 1 | Hiring-stage optimistic concurrency version only. |
+| `submitted_at` | timestamptz/datetime | yes / `timezone.now` | Server timestamp unless seed supplies deterministic fictional time. |
+| `updated_at` | timestamptz/datetime | yes / auto-update | Application row update timestamp. |
 | `submitted_name` | varchar(200) | yes | Original submission snapshot. |
-| `submitted_email` | varchar(320) | yes | Original snapshot. |
-| `submitted_phone` | varchar(40) | yes | Original snapshot. |
-| `current_city` | varchar(160) | no | Observed Founding Engineer field. |
-| `years_experience` | non-negative small integer | no | Observed field; nullable for generic brief applications. |
-| `linkedin_url` | validated URL | no | Observed optional field. |
-| `resume_file` | Django file path nullable | no | Uploaded resume source. Not publicly exposed. |
-| `resume_url` | validated URL nullable | no | External linked resume source; not downloaded. |
-| `cover_letter` | text nullable | no | Written brief field. |
-| `project_links` | JSON list of validated URL strings | no | One link per line at ingestion; stored per application. |
-| `role_answers` | JSON object | no | Stable validated question keys and answer strings. |
-| `answer_schema_version` | small integer | yes | Supports explicit role-answer schema evolution. |
-| `source` | short text choice | yes | `local_api` or `seed` for the demonstration. |
+| `submitted_email` | varchar(320) | yes | Original submission snapshot. |
+| `submitted_phone` | varchar(40) | yes | Original submission snapshot. |
+| `current_city` | varchar(160) | no / empty | Observed form field; required only by Founding profile. |
+| `experience_text` | varchar(120) | no / empty | Free text such as `2.5 years`, `6 months`, `Fresher`; not numeric-filtered. |
+| `linkedin_url` | varchar(500), nullable | no / NULL | Optional HTTPS URL. |
+| `resume_file` | Django FileField path, nullable/empty | no | Local PDF source; generated `media/resumes/<uuid>.pdf` path. |
+| `resume_url` | varchar(500), nullable | no / NULL | External HTTPS source; never fetched. |
+| `cover_letter` | text | no / empty | Optional written-brief field, max 10,000 characters. |
+| `project_links` | JSON array | no / callable `list` | Bounded HTTPS URL strings, max 20. |
+| `role_answers` | JSON object | no / callable `dict` | Validated stable role keys; unknown keys rejected. |
+| `answer_schema_version` | positive small integer | yes / 1 | Explicit answer-schema version. |
+| `profile` | varchar(40) | yes / `generic` | `generic` or `founding_engineer_form`. |
+| `source` | varchar(20) | yes / `local_api` | `local_api` or `seed`. |
 
-Constraints/invariants:
+Database constraints: `stage_version >= 1`; exactly one resume source. The verified Django FileField representation for an absent file is an empty string (or NULL in direct database representations), so the check permits `(resume_file IS NULL OR resume_file='')` only in the external-URL branch. The upload branch requires a non-empty file path and a NULL URL. The service rejects neither/both before persistence and validates HTTPS, PDF extension, max 5 MiB, and basic `%PDF-` signature. This is not malware scanning.
 
-- Exactly one of `resume_file` and `resume_url` is required for an accepted application; the API validates this because portable database CHECK behavior around file fields is limited.
-- `resume_file` and `resume_url` are mutually exclusive.
-- `current_stage_id` belongs to `job_id`.
-- `years_experience` is non-negative when present.
-- `role_answers` must be an object with job-specific stable keys; arbitrary dynamic questions are rejected.
-- No unique `(applicant_id, job_id)` constraint: legitimate reapplications are allowed.
+Indexes: `(job_id, current_stage_id, submitted_at DESC)` for list filters/order; `submitted_at DESC` for default ordering. Foreign-key indexes are supplied by Django. The list uses portable `icontains` queries; no claim is made that a B-tree index accelerates arbitrary substring search. Deletion: `PROTECT` from Applicant, Job, HiringStage, and history/notes; no application-delete API.
 
-Indexes: `(job_id, current_stage_id, submitted_at DESC)` for the main list; `submitted_at DESC`; applicant/job foreign-key indexes; optional functional/search indexes are implemented in application code for SQLite compatibility.
-Deletion: `PROTECT` from Applicant and Job; application delete is not a product workflow so history is retained.
+Business invariants not expressible by ordinary foreign keys: job active at ingestion; current stage belongs to job; source and destination stages belong to transition job; stage history stages belong to application job; profile/job requirements; role-answer keys; exact-one active initial stage; stage-version update/history atomicity.
 
 ### ApplicationStageHistory
 
-**Purpose:** Immutable audit history of initial placement and every accepted stage change.
+**Purpose:** Immutable initial-placement and accepted-transition audit records.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `application_id` | FK Application | yes | Parent submission. |
-| `from_stage_id` | FK HiringStage nullable | no | Null only for initial placement. |
-| `to_stage_id` | FK HiringStage | yes | New/current stage at event time. |
-| `transition_kind` | short text | yes | `initial` or the configured transition kind. |
-| `reason` | text nullable | no | Required by policy for configured transitions. |
-| `actor_key` | varchar(80) | yes | `demo-admin` for this assignment. |
-| `actor_display_name` | varchar(160) | yes | `Demo Recruiter`. |
-| `changed_at` | timezone-aware datetime | yes | Server generated. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable event identity. |
+| `application_id` | UUID FK Application | yes | `PROTECT`; historical record retained. |
+| `from_stage_id` | UUID FK HiringStage, nullable | no / NULL | NULL only for initial placement; `PROTECT`. |
+| `to_stage_id` | UUID FK HiringStage | yes | `PROTECT`; destination at event time. |
+| `from_stage_name_snapshot` | varchar(120) | yes / empty for initial | Original source display name. |
+| `to_stage_name_snapshot` | varchar(120) | yes | Original destination display name. |
+| `transition_kind` | varchar(20) | yes | `initial` or a configured transition kind. |
+| `reason` | text | no / empty | Max 2,000; policy-required for selected kinds. |
+| `actor_key` | varchar(80) | yes | Server-generated `demo-admin`. |
+| `actor_display_name` | varchar(160) | yes | Server-generated `Demo Recruiter`. |
+| `changed_at` | timestamptz/datetime | yes / `timezone.now` | Server timestamp; seed may use deterministic time. |
 
-Indexes: `(application_id, changed_at)`.
-Deletion: `PROTECT` application and referenced stages; no update/delete endpoint.
-Invariant: history insertion and current-stage update share one transaction.
+Constraints: destination snapshot non-empty; initial events require NULL source FK and empty source snapshot; non-initial events require a source FK and non-empty source snapshot. Cross-job stage ownership and application-current-stage consistency are service rules. Index `(application_id, changed_at)`. `PROTECT` preserves referenced stages and history.
 
 ### ApplicationNote
 
 **Purpose:** Application-specific internal recruiter feedback.
 
-| Field | Type | Required | Notes |
-|---|---|---:|---|
-| `id` | UUID primary key | yes | Generated. |
-| `application_id` | FK Application | yes | Parent submission. |
-| `body` | text | yes | Non-empty, bounded by API validation. |
-| `actor_key` | varchar(80) | yes | `demo-admin`. |
-| `actor_display_name` | varchar(160) | yes | `Demo Recruiter`. |
-| `created_at` | timezone-aware datetime | yes | Server generated. |
+| Column | Type | Required/default | Constraints and meaning |
+|---|---|---|---|
+| `id` | UUID PK | yes / `uuid4` | Stable note identity. |
+| `application_id` | UUID FK Application | yes | `PROTECT`. |
+| `body` | text | yes | Trimmed, non-empty, max 4,000 characters. |
+| `actor_key` | varchar(80) | yes | Server-generated `demo-admin`. |
+| `actor_display_name` | varchar(160) | yes | Server-generated `Demo Recruiter`. |
+| `created_at` | timestamptz/datetime | yes / `timezone.now` | Timezone-aware append timestamp. |
 
-Indexes: `(application_id, created_at)`.
-Deletion: `PROTECT` application; notes are append-only for the demonstration.
+Constraint: body is not the empty string. Index `(application_id, created_at)`. Notes are append-only and do not increment `stage_version`.
 
-## Relationships
+## Relationships and ER diagram
 
 ```mermaid
 erDiagram
@@ -252,8 +169,8 @@ erDiagram
     HIRING_STAGE ||--o{ STAGE_TRANSITION : to
     APPLICATION }o--|| HIRING_STAGE : current_stage
     APPLICATION ||--|{ APPLICATION_STAGE_HISTORY : records
-    HIRING_STAGE ||--o{ APPLICATION_STAGE_HISTORY : from_stage
-    HIRING_STAGE ||--o{ APPLICATION_STAGE_HISTORY : to_stage
+    HIRING_STAGE ||--o{ APPLICATION_STAGE_HISTORY : from
+    HIRING_STAGE ||--o{ APPLICATION_STAGE_HISTORY : to
     APPLICATION ||--o{ APPLICATION_NOTE : has
 
     APPLICANT {
@@ -273,9 +190,12 @@ erDiagram
         uuid id PK
         uuid job_id FK
         string code
+        string name
         int sort_order
         boolean is_initial
         boolean is_terminal
+        string terminal_outcome
+        boolean is_active
     }
     STAGE_TRANSITION {
         uuid id PK
@@ -284,24 +204,30 @@ erDiagram
         uuid to_stage_id FK
         string transition_kind
         boolean reason_required
+        boolean is_enabled
     }
     APPLICATION {
         uuid id PK
         uuid applicant_id FK
         uuid job_id FK
         uuid current_stage_id FK
-        int version
+        int stage_version
         datetime submitted_at
+        string experience_text
         string resume_file
         string resume_url
+        json project_links
         json role_answers
+        string profile
     }
     APPLICATION_STAGE_HISTORY {
         uuid id PK
         uuid application_id FK
         uuid from_stage_id FK
         uuid to_stage_id FK
-        string actor_key
+        string from_stage_name_snapshot
+        string to_stage_name_snapshot
+        string transition_kind
         datetime changed_at
     }
     APPLICATION_NOTE {
@@ -317,40 +243,34 @@ erDiagram
 
 ### Applicant identity
 
-- **Email-only normalized identity (recommended):** Simple, explainable, and compatible with the supplied fields. Phone is a duplicate hint, not an identity key.
-- **Composite email/phone identity:** Rejects more duplicates but incorrectly merges shared phones and blocks legitimate corrections.
-- **No identity table:** Simpler initially but loses the required distinction between a person and multiple applications and makes repeat applications harder to reason about.
-
-### Repeat applications
-
-- **Allow them (recommended):** An application represents a submission event and keeps its own content/snapshots.
-- **Unique applicant/job:** Prevents duplicates but silently imposes a business policy the brief did not provide.
-- **Upsert one application:** Destroys prior submission context and weakens auditability.
+- **Normalized email (implemented):** Simple and explainable; phone is a non-unique hint.
+- **Email plus phone:** Could reject legitimate contact corrections and shared phones.
+- **No Applicant table:** Loses the identity/submission distinction and weakens reapplication reasoning.
 
 ### Resume source
 
-- **Two nullable fields with an exactly-one service invariant (recommended):** Supports both the written file contract and observed URL form with no additional entity.
-- **Single polymorphic text field:** Loses file metadata and makes validation/storage behavior ambiguous.
-- **Separate Resume entity:** More extensible for versioning, but unnecessary for one active submission source in this take-home.
+- **Two nullable fields plus service XOR (implemented):** Represents both the written file and observed URL without another entity.
+- **Polymorphic text:** Loses file metadata and storage semantics.
+- **Separate Resume entity:** Useful for versioning, but unnecessary for this single-source-per-application scope.
+
+### Role answers
+
+- **Validated JSON (implemented):** Simple, preserves open answers, rejects unknown keys, and avoids a generic form platform.
+- **Explicit nullable columns:** Very readable for one role but causes schema churn.
+- **JobQuestion/ApplicationAnswer tables:** Flexible but overbuilt for fixed local profiles.
 
 ### Stage transitions
 
-- **Explicit StageTransition rows (recommended):** Handles different jobs, skips, rejection, backwards paths, and reopening while making backend validation obvious.
-- **Sort-order-only transitions:** Easy to implement but cannot represent exceptions safely.
-- **Hardcoded Python enum per job:** Readable for a prototype but not data-driven and difficult to evolve without code changes.
+- **Explicit graph rows (implemented):** Makes permitted movement, reasons, terminal outcomes, backtracking, reopening, and different jobs inspectable.
+- **Ordered stages only:** Cannot represent exceptions safely.
+- **Hardcoded per-job enums:** Readable initially, but not data-driven and harder to change.
 
-### Role-specific answers
+## Transaction and concurrency rules
 
-- **Validated JSON object with stable keys (recommended):** Keeps core schema stable, preserves the observed open answers, and avoids building a generic form engine.
-- **Nullable explicit columns:** Very readable for one job but causes schema churn as job questions change and mixes role-specific concerns into the core table.
-- **JobQuestion/ApplicationAnswer entities:** Most flexible and queryable, but overbuilt for the small fixed set of fictional roles and risks drifting into a dynamic form platform.
+Ingestion validates profile, resume source, job, and initial-stage configuration; writes any local file, then creates Applicant, Application, and initial history inside one `transaction.atomic()` block. If persistence fails, the newly written file is deleted. Abrupt process termination can still leave an orphan.
 
-## Recommended seed policies
+Stage mutation validates the client-supplied expected stage/version, finds an enabled transition owned by the application job, checks reason and policy, then performs a conditional update on both current stage and `stage_version` followed by history insertion inside the same atomic block. A zero-row update returns 409 and no history is committed. SQLite lock/busy errors return a recoverable 503; they are not treated as stale state.
 
-1. Each Job has exactly one active initial stage.
-2. Ingestion creates the application in that stage and writes an `initial` history row in the same transaction.
-3. No skip, backward, rejection, withdrawal, or reopen is permitted unless an enabled StageTransition row exists.
-4. Reject, backward, reopen, and withdrawal transitions require a non-blank reason in the seed configuration.
-5. Reopening is an explicit transition from a terminal stage to a named active stage; it is not a global boolean.
-6. Current-stage update and history insert are atomic and guarded by the application version.
-7. Applications and history are retained; jobs/stages are deactivated rather than deleted.
+## PostgreSQL and SQLite compatibility
+
+The same migrations were applied to SQLite and a disposable PostgreSQL 17 Alpine container. UUIDs are Django UUID fields, JSON uses Django JSONField, and constraints use Django ORM expressions supported by both targets. The conditional initial-stage unique constraint and resume-source check were manually exercised on both databases through migration/seed and SQLite constraint checks. PostgreSQL provides stronger concurrent row-lock behavior; SQLite serializes writes more coarsely. No PostgreSQL-only extension, generated column, or array type is required.
