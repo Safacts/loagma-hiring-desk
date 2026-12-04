@@ -107,4 +107,47 @@ This document is maintained incrementally. Each entry distinguishes the written 
 
 - **Source:** Assignment boundary.
 - **Assumption:** Live production integration is outside scope because no integration contract or access was provided. The repository and assignment submission remain owner-controlled.
-- **Implementation consequence:** No live applicant data, credentials, scraping, email provider, deployment, or submission action is included. Frontend work, Docker packaging, and native bootstrap remain later milestones.
+- **Implementation consequence:** No live applicant data, credentials, scraping, email provider, deployment, or submission action is included. The repository now contains the local-only recruiter frontend, Docker Compose packaging, and native bootstrap, but publication of the assignment and official submission remain owner-controlled.
+
+## A-016 - Frontend state and API source of truth
+
+- **Source:** Independent implementation choice for Milestones 03–04.
+- **Assumption:** React Query is sufficient for server state; URL search parameters are sufficient for inbox filters; the backend remains authoritative for search, pagination, current stage, permitted transitions, stage versions, and error semantics.
+- **Why:** The recruiter workflows are read/write API workflows rather than a large client-side state machine. Avoiding Redux and client-derived workflow rules keeps the live interview surface understandable.
+- **Implementation consequence:** `frontend/src/lib/api.ts` centralizes relative API requests and structured errors. The inbox debounces search, sends job/stage/sort/page parameters to Django, and preserves useful filter state when returning from detail. Detail actions render only backend-returned transitions and refresh after successful mutations or stale 409 responses.
+- **Limitation:** Browser state is not persisted across a full browser restart. No authentication or multi-recruiter conflict UI exists beyond backend stage-version protection.
+
+## A-017 - Pipeline visualization query strategy
+
+- **Source:** Independent implementation choice.
+- **Assumption:** The pipeline view must not assume that one oversized paginated response contains all applications.
+- **Implementation consequence:** It fetches each configured stage with bounded page size and displays the backend total. A stage with more results links to the filtered applications inbox rather than silently truncating the count.
+- **Limitation:** The view is intentionally a read-focused stage board; drag-and-drop and bulk actions are out of scope.
+
+## A-018 - Same-origin compiled frontend
+
+- **Source:** Approved runtime architecture.
+- **Assumption:** Django should serve the compiled React shell and WhiteNoise should serve hashed assets for evaluator mode; Vite remains a development-only server.
+- **Implementation consequence:** Production Vite base is `/static/`; Django adds a guarded extensionless SPA fallback and returns JSON 404s for unknown API paths. `/static`, `/media`, and files are never handled by the React fallback.
+- **Limitation:** The fallback requires `frontend/dist/index.html` to exist. Native/Docker startup builds or copies it before serving.
+
+## A-019 - Local runtime storage separation
+
+- **Source:** Independent local execution choice.
+- **Assumption:** Docker/PostgreSQL and native/SQLite are separate demonstrations with separate persistence.
+- **Implementation consequence:** Compose uses named volumes `postgres_data` and `resume_media`. Native uses `data/db.sqlite3` and `media/resumes/`. Switching modes does not copy or synchronize records or resumes.
+- **Limitation:** Named volumes are not backups; `docker compose down -v` deletes the Compose-managed volumes. No recovery or export subsystem is implemented.
+
+## A-020 - Local-only runtime server
+
+- **Source:** Assignment excludes deployment.
+- **Assumption:** Django's local `runserver` is an acceptable lightweight single-process evaluator server for this take-home; the provided Compose binding is localhost-only.
+- **Implementation consequence:** The Docker entrypoint starts the unified app without a persistent Node/Bun server or an Nginx service. README labels the setup a local demonstration and not production deployment guidance.
+- **Limitation:** A production deployment would require a hardened WSGI/ASGI process, authentication/authorization, secrets management, backups, observability, and a proper public media policy.
+
+## A-021 - Locked frontend toolchain
+
+- **Source:** Independent tooling choice authorized by the assignment.
+- **Assumption:** Bun 1.4.5, Vite 8.4.1, React 19.3.1, TypeScript 7.0.2, Tailwind 4.3.5, TanStack Query 5.108.4, React Router 7.18.7, and Lucide 0.511.0 are the verified frontend versions for this repository.
+- **Implementation consequence:** `frontend/package.json` pins exact versions and `frontend/bun.lock` is committed. Typecheck and production build are run from `frontend/` using Bun.
+- **Limitation:** Vite 8's documented Node compatibility remains relevant to its plugin/toolchain even though Bun performs the package installation and build on this workstation; Node 24.17.0 is available and satisfies the verified range.

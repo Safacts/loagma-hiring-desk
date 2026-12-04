@@ -2,12 +2,12 @@
 
 ## Status
 
-Milestone 02 backend is implemented as a modular Django monolith. The React frontend, final Docker Compose packaging, unified static serving, and native bootstrap are deferred to the next milestone.
+Milestones 02–04 are implemented as a modular Django monolith with a React recruiter UI. The compiled frontend can be served by Django/WhiteNoise under the same origin, while Vite provides a development server with an `/api` proxy.
 
 ## System shape
 
 ```text
-Future React + TypeScript + Vite frontend
+React + TypeScript + Vite recruiter frontend
                     |
                     | same-origin REST /api/*
                     v
@@ -22,6 +22,9 @@ Recruitment services (ingestion, workflow, notes)
 SQLite native default or PostgreSQL verification target
                     |
                     +-- private Django local media for uploaded resumes
+                    +-- WhiteNoise static assets and Django SPA fallback
+                    +-- Docker Compose: app + PostgreSQL 17 Alpine + named volumes
+                    +-- Native: SQLite data/ and media/ paths
 ```
 
 The public careers website is outside the boundary. Local ingestion is a small API contract used for fictional data and manual evaluation; no scraping, production connector, or external resume fetcher exists.
@@ -35,6 +38,11 @@ The public careers website is outside the boundary. Local ingestion is a small A
 - `backend/recruitment/api.py`: HTTP handlers for jobs, applications, resumes, transitions, history, notes, and activity. Handlers do not accept authoritative actor/stage/version values beyond expected concurrency state.
 - `backend/recruitment/management/commands/seed_demo.py`: validated, idempotent configuration and fictional application seeding.
 - `backend/recruitment/migrations/`: one Django migration history shared by SQLite and PostgreSQL.
+- `frontend/src/lib/api.ts`: one typed relative-URL client with structured error parsing and abort signals.
+- `frontend/src/features/applications/`: server-filtered inbox and candidate detail workspace.
+- `frontend/src/features/pipeline/`: per-stage bounded queries driven by the selected job's actual configuration.
+- `frontend/src/components/`: application shell, state panels, and stage badges.
+- `backend/config/frontend.py`: compiled SPA shell fallback that excludes API, admin, static, media, and asset paths.
 
 The code deliberately avoids a repository layer, generic workflow engine, event bus, authentication subsystem, or microservice split.
 
@@ -90,6 +98,16 @@ Without `DATABASE_URL`, settings use `data/db.sqlite3`. A `postgres://` or `post
 
 The management command creates two jobs, sixteen stages, twenty-five selective transitions, thirty-three applications, stage histories, and notes. It preserves existing seed records on rerun by stable fictional email/job/submission/source identity. It does not reset workflow decisions or delete manual data.
 
-## Future frontend/evaluator boundary
+## Frontend and evaluator boundary
 
-The next milestone will add React/TypeScript/Vite with a Vite `/api` proxy, then a compiled same-origin evaluator mode. Client fallback must never intercept `/api/*` or resume endpoints. No persistent Bun/Node server should be required in the final unified runtime. Those packaging claims remain unimplemented until verified.
+The frontend uses relative `/api` requests. Vite development mode proxies `/api` to `127.0.0.1:8000`; its production base is `/static/`. Candidate detail renders only backend-returned transition options, expected stage/version values, and structured errors. On HTTP 409 it invalidates detail/activity queries without blindly retrying the decision.
+
+For evaluator mode, `frontend/dist` is copied into the application image or built natively. `collectstatic` places the hashed assets under `STATIC_ROOT`; WhiteNoise serves them. The Django fallback returns `index.html` only for extensionless non-API paths. Missing API paths return a JSON 404 and missing assets/media do not receive the SPA shell. Resume access remains the controlled application endpoint.
+
+## Local execution modes
+
+`docker compose up --build` runs an app container plus PostgreSQL 17 Alpine. The app waits for database readiness, runs migrations, collects static files, seeds idempotently, and starts Django on the localhost-bound port. `postgres_data` and `resume_media` are independent named volumes; `docker compose down -v` deletes them.
+
+`uv run bootstrap.py` runs the same migrations/seed/frontend build path against native SQLite. It discovers the Bun executable, including the standard Windows user install path when that directory is not on `PATH`. Native and Docker data are intentionally not synchronized.
+
+Neither local mode is a production deployment recommendation: there is no authentication/authorization, no real applicant data boundary, and no backup system.

@@ -21,7 +21,8 @@ This file complements the global instructions at `C:\agents\AGENTS.md`; it does 
 
 - Milestone 01 documentation, environment review, schema proposal, and health endpoint are complete.
 - Milestone 02 backend models, migrations, seed command, APIs, services, and manual verification are complete in the active milestone worktree.
-- The next bounded milestone is the React frontend. Do not add unrelated packaging, deployment, authentication, or optional features without approval.
+- Milestone 03 recruiter frontend/API integration and Milestone 04 local Docker/native execution are implemented in the current milestone worktree. Independent review and final submission remain pending.
+- Keep Docker Compose limited to the app and PostgreSQL services, and keep native mode SQLite/local-media-only. Do not add deployment, authentication, or optional features without approval.
 - Record assumptions incrementally in `ASSUMPTIONS.md` and distinguish implemented, manually verified, and unverified behavior.
 
 ## Code conventions

@@ -69,6 +69,47 @@ PostgreSQL:
 - Seed command does not reconcile arbitrary manual configuration edits.
 - Frontend, Docker Compose packaging, unified static assets, and native bootstrap are not implemented yet.
 
-## Next milestone recommendation
+## Milestone 02 next-step recommendation (superseded)
 
-Implement the React/TypeScript/Vite recruiter interface against the documented API. Start with application list/detail, server-side search/filter/pagination, stage transition dialog using returned permissions/version, resume links/download, notes, and unified activity timeline. Keep frontend state aligned with the response schemas and preserve the API as the source of truth for workflow rules.
+This recommendation was completed by Milestone 03 below.
+
+## Milestone 03 - recruiter frontend and API integration
+
+**Status:** Implemented in isolated worktree `C:\loagma-dex-m03-frontend` on branch `feat/milestone-03-frontend`; browser verification was performed against the Vite development server and Django API.
+
+### Implemented
+
+- React 19 + TypeScript strict + Vite 8.4.1 recruiter shell with Loagma-inspired warm cream/brown/gold visual tokens, accessible focus states, responsive layout, and explicit local-demo identity.
+- Applications inbox with URL-backed search, job/stage filters, submission-date sorting, debounced search, server-side pagination, matching totals, loading/error/empty/background-refresh states, and filter-preserving detail links.
+- Candidate detail workspace with original submission snapshots, current applicant identity, resume metadata/access, safe external links, project links, role answers, cover letters, stage/version state, backend-returned transition choices, and unified activity.
+- Stage decision controls render only permitted backend transitions, require configured reasons, prevent duplicate submissions, refresh on success, and invalidate/refetch on HTTP 409 without blind retry.
+- Append-only note form with blank-note prevention, pending state, unsent text preservation on errors, and activity refresh.
+- Job-driven pipeline view using bounded per-stage queries and accurate backend totals; no hardcoded universal pipeline or oversized all-applications response.
+- Central relative-URL API client, typed API contracts, query cancellation signals, structured error parsing, and Vite `/api` proxy.
+
+### Verification evidence
+
+- Bun 1.4.5 `bun install` created the committed `frontend/bun.lock` with 48 packages.
+- `bun run typecheck` passed.
+- `bun run build` passed with Vite 8.4.1, 1,676 transformed modules, 334.33 kB JS and 24.59 kB CSS output before gzip.
+- Django system check, `compileall`, `makemigrations --check --dry-run`, migration/seed rerun, `collectstatic`, and Docker Compose config validation passed.
+- Manual Brave browser inspection at `http://127.0.0.1:5173/applications` showed the seeded inbox, 33 matching applications, server pagination, search for `Aarav` returning four records, detail review, external resume placeholder behavior, and the configured forward/reject/withdraw transition choices. A reason-required rejection selection disabled confirmation until a reason was entered. Screenshots were captured during this inspection in the local browser session.
+- A focused backend correction explicitly updates `Application.updated_at` with the same `event_time` used for stage history when the conditional stage update commits.
+- Django now serves a guarded compiled SPA shell and JSON 404 responses for unknown API paths without exposing media files.
+
+### Known limitations
+
+- Browser automation was stopped before a click-based stage mutation could be confirmed because the Windows browser control surface lost URL confidence. The backend stage mutation and the frontend reason/permission states were separately verified; final end-to-end click mutation should be repeated during the independent review.
+- The inbox table intentionally has an inner horizontal scroll for its information-dense columns at narrow desktop widths; the surrounding page overflow is clipped and the detail workspace remains responsive.
+
+## Milestone 04 - Docker Compose and native execution
+
+**Status:** Implementation complete in the same isolated worktree; runtime verification is pending the Docker build/start and native bootstrap runs recorded below.
+
+### Implemented
+
+- Multi-stage `Dockerfile`: Bun frontend build stage, Python 3.12 runtime, locked uv dependency installation, compiled frontend assets, non-root `appuser`, and persistent `/app/media`/`/app/staticfiles` directories.
+- `docker-compose.yml` with only `app` and PostgreSQL 17 Alpine services, PostgreSQL readiness healthcheck, localhost-only app binding, app healthcheck, `postgres_data` database volume, and `resume_media` media volume.
+- `docker/entrypoint.sh` waits for PostgreSQL, runs migrations, collects static assets, seeds fictional data idempotently, and starts the unified Django application without a persistent Bun/Node server.
+- Portable `bootstrap.py` for locked uv sync, Bun lockfile installation, frontend build, relative native data/media/static directories, migrations, collectstatic, seed, and native Django startup. It recognizes the standard Windows user Bun install path when Bun is not on `PATH`.
+- README, requirements, assumptions, architecture, and API documentation updated with both startup modes, storage semantics, local-only security boundary, and destructive `down -v` warning.

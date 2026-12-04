@@ -1,6 +1,6 @@
 # Loagma Hiring Desk - Requirements
 
-**Status:** Milestone 02 backend complete. The backend acceptance criteria below are implemented and manually verified. React UI, final Docker packaging, and native bootstrap are intentionally deferred to Milestone 03.
+**Status:** Milestones 02–04 complete. Backend, recruiter frontend, unified local serving, Docker Compose, and native SQLite bootstrap acceptance criteria are implemented and manually verified. Final independent review, demo recording, and submission remain pending owner approval.
 
 ## Product context
 
@@ -41,7 +41,7 @@ Unknown role-answer keys are rejected. The public careers website is not rebuilt
 
 ### 1. Application discovery and review
 
-The API supports search by submitted candidate name/email/phone, job and stage filters, submission-date sorting, bounded pagination, stable secondary ordering, application detail, resume metadata/access, city, free-text experience, LinkedIn, cover letter, project links, and role answers. The future frontend must provide loading, empty, and error states.
+The API supports search by submitted candidate name/email/phone, job and stage filters, submission-date sorting, bounded pagination, stable secondary ordering, application detail, resume metadata/access, city, free-text experience, LinkedIn, cover letter, project links, and role answers. The frontend implements loading, empty, background-refresh, retry, and error states.
 
 ### 2. Hiring progression
 
@@ -56,6 +56,10 @@ Application-specific append-only notes include server-generated actor and timest
 ### Supporting capability: local ingestion
 
 `POST /api/applications` accepts JSON/external-resume submissions. `POST /api/applications/upload` accepts multipart generic submissions with a PDF. The service resolves/creates the Applicant by normalized email, preserves application snapshots, assigns the configured initial stage, and writes initial history atomically. It never accepts client-supplied stage, actor, version, or audit timestamps.
+
+### 4. Local execution
+
+The same modular monolith supports Docker Compose with PostgreSQL 17 Alpine and native SQLite. Docker uses named `postgres_data` and `resume_media` volumes and starts through migrations, `collectstatic`, and idempotent seed initialization. Native mode uses `uv run bootstrap.py`, a relative SQLite path under `data/`, and native media under `media/`. The two modes intentionally have independent runtime records and media.
 
 ## Approved domain entities
 
@@ -85,10 +89,10 @@ Do not build login/signup, authorization, real email delivery, production deploy
 ## Technical constraints
 
 - Backend: Python 3.12, Django 5.2 LTS-compatible release, Django Ninja, Pydantic schemas, Django ORM, migrations, uv, and `uv.lock`.
-- Frontend: React, TypeScript strict mode, Vite, Tailwind CSS, Bun; deferred to the next milestone.
+- Frontend: React 19, TypeScript strict mode, Vite 8.4.1, Tailwind CSS 4.3.5, Bun 1.4.5, TanStack Query, React Router, Lucide icons.
 - Database: SQLite native fallback and PostgreSQL verification target, one migration history.
 - Resume storage: local Django-managed PDF files, 5 MiB limit, generated names, basic `%PDF-` signature check, validated HTTPS external links, controlled attachment endpoint, no public media exposure, no arbitrary remote fetch.
-- Architecture: modular monolith with separate future frontend and Django REST boundary.
+- Architecture: modular monolith with separate React frontend and Django Ninja REST boundary.
 - No authentication: all notes/history use server-generated `demo-admin` / `Demo Recruiter`.
 
 ## Acceptance criteria status
@@ -102,6 +106,6 @@ Do not build login/signup, authorization, real email delivery, production deploy
 | Resume source validation and controlled access | Implemented; upload/download and external-link behavior exercised. |
 | Atomic stage transitions/history and stale conflict | Implemented; success, 409 stale, invalid, reason, terminal/reopen paths exercised. |
 | Notes and unified activity | Implemented and manually exercised. |
-| Frontend UI | Not implemented; next milestone. |
-| Docker Compose/native bootstrap | Not implemented; next milestone. |
+| Frontend UI | Implemented; manual browser verification completed against the Vite development server. |
+| Docker Compose/native bootstrap | Implemented; disposable verification and native persistence checks recorded in `docs/progress.md`. |
 | Automated tests | Intentionally excluded; manual verification recorded in `docs/progress.md`. |

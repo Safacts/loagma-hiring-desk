@@ -452,6 +452,7 @@ def transition_application(
                 raise DomainError(
                     "A reason is required for this transition.", error_code="transition_reason_required"
                 )
+            event_time = changed_at or timezone.now()
             updated = Application.objects.filter(
                 pk=application.pk,
                 current_stage_id=expected_stage_id,
@@ -459,7 +460,7 @@ def transition_application(
             ).update(
                 current_stage_id=target_stage_id,
                 stage_version=F("stage_version") + 1,
-                updated_at=timezone.now(),
+                updated_at=event_time,
             )
             if updated != 1:
                 raise StaleWorkflowError(
@@ -476,7 +477,7 @@ def transition_application(
                 reason=reason,
                 actor_key=DEMO_ACTOR_KEY,
                 actor_display_name=DEMO_ACTOR_NAME,
-                changed_at=changed_at or timezone.now(),
+                changed_at=event_time,
             )
     except OperationalError as exc:
         if "locked" in str(exc).lower() or "busy" in str(exc).lower():
