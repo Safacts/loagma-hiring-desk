@@ -17,6 +17,11 @@ def frontend_app(request, frontend_path: str = "") -> HttpResponse:
             {"error": {"code": "not_found", "message": "The requested API route was not found."}},
             status=404,
         )
+    if path_text == "favicon.svg":
+        favicon_path = settings.BASE_DIR / "frontend" / "dist" / "favicon.svg"
+        if not favicon_path.is_file():
+            raise Http404
+        return HttpResponse(favicon_path.read_bytes(), content_type="image/svg+xml")
     if (
         path_text in {"admin", "static", "media"}
         or path_text.startswith(("admin/", "static/", "media/"))

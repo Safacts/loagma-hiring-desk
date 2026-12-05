@@ -43,11 +43,11 @@ export function ApplicationsPage() {
 
   useEffect(() => {
     const resolvedPage = applicationsQuery.data?.page;
-    if (!resolvedPage || resolvedPage === page) return;
+    if (applicationsQuery.isPlaceholderData || applicationsQuery.isFetching || !resolvedPage || resolvedPage === page) return;
     const next = new URLSearchParams(searchParams);
     next.set("page", String(resolvedPage));
     setSearchParams(next, { replace: true });
-  }, [applicationsQuery.data?.page, page, searchParams, setSearchParams]);
+  }, [applicationsQuery.data?.page, applicationsQuery.isFetching, applicationsQuery.isPlaceholderData, page, searchParams, setSearchParams]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
