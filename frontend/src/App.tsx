@@ -4,12 +4,16 @@ import { AppShell } from "./components/AppShell";
 import { ApplicationDetailPage } from "./features/applications/ApplicationDetailPage";
 import { ApplicationsPage } from "./features/applications/ApplicationsPage";
 import { PipelinePage } from "./features/pipeline/PipelinePage";
+import { ApiError } from "./lib/api";
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 20_000,
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && [400, 404, 409, 422].includes(error.status)) return false;
+        return failureCount < 1;
+      },
       refetchOnWindowFocus: false,
     },
   },

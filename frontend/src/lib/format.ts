@@ -17,6 +17,13 @@ export function formatShortDate(value: string): string {
 }
 
 export function humanizeKey(value: string): string {
+  const labels: Record<string, string> = {
+    hardest_production_problem: "What is the hardest production problem you have fixed?",
+    why_should_hire: "Why should we hire you?",
+    sales_experience: "Sales experience",
+    customer_objection_example: "Customer objection example",
+  };
+  if (labels[value]) return labels[value];
   return value
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
