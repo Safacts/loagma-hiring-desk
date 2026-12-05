@@ -11,7 +11,8 @@ import type { Stage } from "../../types/api";
 export function PipelinePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const jobsQuery = useQuery({ queryKey: ["jobs"], queryFn: ({ signal }) => getJobs(signal) });
-  const jobId = searchParams.get("job") || jobsQuery.data?.[0]?.id || "";
+  const requestedJobId = searchParams.get("job");
+  const jobId = jobsQuery.data?.find((job) => job.id === requestedJobId)?.id ?? jobsQuery.data?.[0]?.id ?? "";
   const stagesQuery = useQuery({ queryKey: ["stages", jobId], queryFn: ({ signal }) => getStages(jobId, signal), enabled: Boolean(jobId) });
   const stageQueries = useQueries({ queries: (stagesQuery.data ?? []).map((stage) => ({
     queryKey: ["pipeline", jobId, stage.id],
@@ -20,8 +21,9 @@ export function PipelinePage() {
   })) });
 
   useEffect(() => {
-    if (!searchParams.get("job") && jobsQuery.data?.[0]) setSearchParams({ job: jobsQuery.data[0].id }, { replace: true });
-  }, [jobsQuery.data, searchParams, setSearchParams]);
+    if (!jobsQuery.data?.length || !jobId || searchParams.get("job") === jobId) return;
+    setSearchParams({ job: jobId }, { replace: true });
+  }, [jobId, jobsQuery.data, searchParams, setSearchParams]);
 
   const selectedJob = jobsQuery.data?.find((job) => job.id === jobId);
 
