@@ -162,3 +162,10 @@ This recommendation was completed by Milestone 03 below.
 
 - A persistent browser URL containing a stale `job` query parameter could request a job ID no longer present in the current database and show `Pipeline unavailable`, even though `/api/jobs` was healthy. `PipelinePage` now validates the requested job against the fetched jobs and falls back to the first active job before requesting stages; it also repairs the URL query parameter with `replaceState` semantics.
 - Verified with the stale URL `http://127.0.0.1:8000/pipeline?job=85a97a0d-b0ef-4fe7-8905-febbb5684c7d`: the compiled Docker frontend loaded the Founding Engineer pipeline with Applied, Screening and Hired stages instead of the error state. Docker app/database health remained green and seed output preserved all 33 applications.
+
+### Final release hotfix - 2026-12-05
+
+- R-01: guarded the pagination URL synchronization effect against React Query placeholder and in-flight responses while retaining `keepPreviousData`. Browser verification from page 1 to page 2, back to page 1, direct `page=2`, repeated navigation, and `page=99` clamping passed without impossible ranges.
+- R-02: added a narrow `/favicon.svg` handler that serves the compiled local favicon without weakening API, static-file or SPA fallback protections. Vite development, Docker unified runtime, and native unified runtime each returned `200 image/svg+xml`; `/api/not-a-real-route` remained `404`.
+- R-03: closed mobile sidebars now use `visibility:hidden` and `pointer-events:none` at the mobile breakpoint, so hidden links are absent from the accessibility tree and cannot receive keyboard focus. Browser inspection verified the closed drawer exposes no sidebar links, opening exposes navigation and focuses the drawer close control, and Escape removes the drawer again.
+- Verification passed: `python -m uv run python backend/manage.py check`, `bun run typecheck`, `bun run build`, and `git diff --check`. The root Docker image was rebuilt with `docker compose up -d --build` without deleting volumes; seed output preserved 33 applications.
