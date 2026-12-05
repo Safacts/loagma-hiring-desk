@@ -127,3 +127,21 @@ This recommendation was completed by Milestone 03 below.
 
 - A fresh Windows checkout reproduced `exec /entrypoint.sh: no such file or directory` after a successful Compose build and healthy PostgreSQL startup. The script was present, but its Windows CRLF line ending made the Linux shebang resolve to an invalid interpreter path.
 - The Dockerfile now strips trailing carriage returns from the copied entrypoint before setting its executable permissions. This keeps the repository checkout Windows-friendly without changing the runtime command or deleting persistent volumes.
+
+## Milestone 05 - final defect correction and release verification
+
+**Status:** Implemented in isolated worktree; backend and frontend corrections are complete. Final Docker/native fresh-clone and browser evidence is recorded below as verification completes.
+
+### Implemented
+
+- Added `Application.submitted_phone_normalized` with migration `0003_application_submitted_phone_normalized`; existing submitted snapshots are backfilled without using mutable Applicant phone data. Phone input now accepts formatting but requires 7-15 digits after formatting removal and returns `invalid_phone` 422 before database writes.
+- Application search matches phone-like queries against the normalized submitted snapshot while preserving raw submitted phone display and reapplication history. Out-of-range pages clamp to a valid response page.
+- Missing stage mutations now return the structured 404 domain envelope. Applicant resolution relies on Django's internal `get_or_create` savepoint rather than masking unrelated integrity errors. Advertised transitions reuse service eligibility validation.
+- Retained stage-change success/conflict feedback across refetches, added dismissal and live-region semantics, made mobile navigation functional, kept desktop navigation sticky, grouped pipeline active/terminal stages responsively, and moved hiring actions above the narrative.
+- Added recruiter-facing terminology, clickable safe LinkedIn links, compact inbox styling, disabled-stage guidance, duplicate clear-control removal, query retry rules for permanent client errors, an original favicon, `.gitattributes` LF rules, and richer fictional Leela Thomas local-PDF demo content.
+
+### Initial verification evidence
+
+- `python -m uv sync --locked`, `bun install --frozen-lockfile`, frontend typecheck/build, Django checks, `makemigrations --check --dry-run`, and Python compilation passed in isolated worktree `C:\loagma-dex-m05`.
+- Fresh isolated SQLite migration and two seed runs passed: first `created=33, notes_created=11`; second `created=0, existing_preserved=33, notes_created=0`. The normalized submitted-phone field was populated.
+- Isolated HTTP smoke confirmed formatted/unformatted/country-code phone searches return the same two Kabir Shah reapplications, invalid 40-digit phone input returns 422, and a valid missing application UUID stage mutation returns 404. Combined job/stage filtering remains server-side and was exercised with the seeded data.

@@ -151,3 +151,18 @@ This document is maintained incrementally. Each entry distinguishes the written 
 - **Assumption:** Bun 1.4.5, Vite 8.4.1, React 19.3.1, TypeScript 7.0.2, Tailwind 4.3.5, TanStack Query 5.108.4, React Router 7.18.7, and Lucide 0.511.0 are the verified frontend versions for this repository.
 - **Implementation consequence:** `frontend/package.json` pins exact versions and `frontend/bun.lock` is committed. Typecheck and production build are run from `frontend/` using Bun.
 - **Limitation:** Vite 8's documented Node compatibility remains relevant to its plugin/toolchain even though Bun performs the package installation and build on this workstation; Node 24.17.0 is available and satisfies the verified range.
+
+## A-022 - Submitted phone search and validation
+
+- **Source:** Milestone 05 defect correction based on independent review.
+- **Assumption:** The raw phone submitted with an application must remain unchanged for recruiter review, while a separate normalized snapshot should support practical search.
+- **Why:** Applicant phone is mutable current identity data and cannot safely answer historical application searches. Formatting differences such as `+91 90000 00003` versus `9000000003` should not hide a submission.
+- **Implementation consequence:** The application stores `submitted_phone_normalized` as `+` plus 7-15 digits after removing formatting characters. The service rejects inputs outside that bounded range with `invalid_phone` before database writes. Phone-like list searches match the application snapshot, including partial digits and country-code forms. Migration 0003 backfills existing records and aborts rather than silently rewriting an invalid persisted value.
+- **Limitation:** This is formatting normalization only, not full E.164 or country-specific phone validation. Applicant current-phone updates remain independent of historical application snapshots.
+
+## A-023 - Reviewer runtime and responsive polish
+
+- **Source:** Milestone 05 independent review corrections.
+- **Assumption:** The recruiter UI should retain decision feedback through authoritative refetches and provide the same primary navigation at mobile widths without adding authentication or a new runtime service.
+- **Implementation consequence:** React Query retains successful/conflict stage messages until dismissal, a new action, or application navigation; mobile navigation uses an accessible drawer; pipeline stages are grouped into active progression and terminal outcomes using backend metadata; permanent client errors are not retried automatically.
+- **Limitation:** The local demonstration still has one hardcoded actor and no authenticated multi-user presence model. The pipeline remains read-focused with no drag-and-drop.

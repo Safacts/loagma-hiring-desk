@@ -41,7 +41,7 @@ Unknown role-answer keys are rejected. The public careers website is not rebuilt
 
 ### 1. Application discovery and review
 
-The API supports search by submitted candidate name/email/phone, job and stage filters, submission-date sorting, bounded pagination, stable secondary ordering, application detail, resume metadata/access, city, free-text experience, LinkedIn, cover letter, project links, and role answers. The frontend implements loading, empty, background-refresh, retry, and error states.
+The API supports search by submitted candidate name/email/phone, job and stage filters, submission-date sorting, bounded pagination, stable secondary ordering, application detail, resume metadata/access, city, free-text experience, LinkedIn, cover letter, project links, and role answers. Phone-like terms are matched against a normalized submitted-phone snapshot while the original phone remains unchanged for display. Out-of-range pages clamp to the last valid page. The frontend implements loading, empty, background-refresh, retry, and error states.
 
 ### 2. Hiring progression
 
@@ -101,7 +101,7 @@ Do not build login/signup, authorization, real email delivery, production deploy
 |---|---|
 | Seven-model relational schema and migrations | Implemented; SQLite and PostgreSQL migration checks passed. |
 | Two data-driven pipelines | Implemented and seeded. |
-| Search/filter/sort/pagination/detail API | Implemented and manually exercised. |
+| Search/filter/sort/pagination/detail API | Implemented and manually exercised, including formatting-independent phone search and out-of-range page recovery. |
 | Generic and observed-form ingestion | Implemented and manually exercised. |
 | Resume source validation and controlled access | Implemented; upload/download and external-link behavior exercised. |
 | Atomic stage transitions/history and stale conflict | Implemented; success, 409 stale, invalid, reason, terminal/reopen paths exercised. |

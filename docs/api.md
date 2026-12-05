@@ -28,7 +28,7 @@ A stale stage mutation returns HTTP 409 with code `stale_workflow_state`. Known 
 
 `GET /api/applications?search=aarav&job_id=<uuid>&stage_id=<uuid>&sort=submitted_at_desc&page=1&page_size=20`
 
-The response contains `items`, `page`, `page_size`, `total`, `has_next`, and `has_previous`. List items include submitted contact snapshots, job, current stage, stage version, submitted time, profile, and resume availability booleans. Search combines name, email, and phone with OR, then applies job/stage filters.
+The response contains `items`, `page`, `page_size`, `total`, `has_next`, and `has_previous`. List items include submitted contact snapshots, job, current stage, stage version, submitted time, profile, and resume availability booleans. Search combines name, email, and phone with OR, then applies job/stage filters. Phone-like search terms are normalized to digits and matched against each application's submitted-phone snapshot, so formatted and unformatted terms (including partial terms and country codes) work without using the applicant's mutable current phone. If a requested page is beyond the last page, the response clamps `page` to the last valid page; an empty result set returns page 1.
 
 ## Application detail
 
@@ -69,7 +69,7 @@ The response is HTTP 201 with `id`, job, initial current stage, `stage_version: 
 
 `POST /api/applications/upload` uses `multipart/form-data` with required `full_name`, `email`, `phone`, and `resume_file` (PDF). It accepts optional `job_id` or `job_slug`, `profile` (default `generic`), city, experience text, LinkedIn, cover letter, `project_links_json`, and `role_answers_json`. The response shape is the same 201 creation response. Founding Engineer profile intentionally requires the external URL and is rejected if an upload is supplied.
 
-A local upload must have a `.pdf` name, be at most 5 MiB, and begin with `%PDF-`. The check is only basic file validation, not malware scanning.
+A local upload must have a `.pdf` name, be at most 5 MiB, and begin with `%PDF-`. The check is only basic file validation, not malware scanning. Phone input is preserved as submitted but must contain 7-15 digits after formatting characters are removed; this is not full international phone-number validation. Invalid phone input returns the stable 422 `invalid_phone` error on both database backends.
 
 ## Stage mutation
 
@@ -84,7 +84,7 @@ A local upload must have a `.pdf` name, be at most 5 MiB, and begin with `%PDF-`
 }
 ```
 
-A successful HTTP 200 response returns `application_id`, the new `current_stage`, incremented `stage_version`, and `history_id`. Reasons are required by configured transition or for backward/reject/reopen/withdraw kinds. The update and history insert are atomic.
+A successful HTTP 200 response returns `application_id`, the new `current_stage`, incremented `stage_version`, and `history_id`. Reasons are required by configured transition or for backward/reject/reopen/withdraw kinds. The update and history insert are atomic. A valid but missing application UUID returns HTTP 404 with `{"error":{"code":"not_found",...}}`; malformed UUIDs remain framework-generated typed 422 validation responses. The response's allowed transitions are filtered through the same transition eligibility validation used by the mutation service, so disabled, inactive, cross-job, terminal, and invalid-kind configuration rows are not advertised.
 
 ## History, notes, and activity
 

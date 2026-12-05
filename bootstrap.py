@@ -76,9 +76,11 @@ def main() -> int:
         run(python_runner + ["backend/manage.py", "collectstatic", "--noinput"], cwd=ROOT, env=env)
         run(python_runner + ["backend/manage.py", "seed_demo"], env=env)
 
-        print("Starting native mode at http://127.0.0.1:8000 (Ctrl+C to stop).", flush=True)
+        host = env.get("LOAGMA_HOST", "127.0.0.1")
+        port = env.get("LOAGMA_PORT", "8000")
+        print(f"Starting native mode at http://{host}:{port} (Ctrl+C to stop).", flush=True)
         completed = subprocess.run(
-            python_runner + ["backend/manage.py", "runserver", "127.0.0.1:8000", "--noreload"],
+            python_runner + ["backend/manage.py", "runserver", f"{host}:{port}", "--noreload"],
             cwd=ROOT,
             env=env,
             check=False,

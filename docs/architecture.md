@@ -2,7 +2,7 @@
 
 ## Status
 
-Milestones 02–04 are implemented as a modular Django monolith with a React recruiter UI. The compiled frontend can be served by Django/WhiteNoise under the same origin, while Vite provides a development server with an `/api` proxy.
+Milestones 02–05 are implemented as a modular Django monolith with a React recruiter UI. The compiled frontend can be served by Django/WhiteNoise under the same origin, while Vite provides a development server with an `/api` proxy.
 
 ## System shape
 
@@ -50,11 +50,11 @@ The code deliberately avoids a repository layer, generic workflow engine, event 
 
 Django Ninja generates OpenAPI at `/api/openapi.json` and Swagger UI at `/api/docs`. Stable service errors use `{error: {code, message}}` with 422 for invalid/business input, 404 for missing resources, 409 for stale workflow state, and 503 for known SQLite lock/busy contention. Pydantic/Ninja handles malformed typed request bodies.
 
-The main read path uses `select_related` for job, current stage, and applicant detail data. Applications use portable `icontains` search across submitted name/email/phone; no arbitrary substring B-tree optimization is claimed. Pagination is bounded to 100 records per page and ordered by submission timestamp plus UUID.
+The main read path uses `select_related` for job, current stage, and applicant detail data. Applications use portable `icontains` search across submitted name/email and raw phone, plus a normalized submitted-phone snapshot for phone-like queries. The raw phone remains the display/history value; normalized search does not consult the applicant's mutable current phone. No arbitrary substring B-tree optimization is claimed. Pagination is bounded to 100 records per page, clamps out-of-range pages to the last valid page, and is ordered by submission timestamp plus UUID.
 
 ## Domain boundaries and invariants
 
-`Applicant` is likely identity; `Application` is a submission event with immutable snapshots. `Job` owns `HiringStage` and `StageTransition` configuration. Ordinary foreign keys preserve referential integrity but cannot compare the owner of two related stages with the transition/application job, so service validation enforces cross-job ownership.
+`Applicant` is likely identity; `Application` is a submission event with immutable snapshots. `Job` owns `HiringStage` and `StageTransition` configuration. Ordinary foreign keys preserve referential integrity but cannot compare the owner of two related stages with the transition/application job, so service validation enforces cross-job ownership. Phone normalization is deliberately bounded to 7-15 digits after formatting removal; it is not a claim of full international numbering validation.
 
 Each application must have exactly one resume source. The service validates source count, HTTPS URLs, PDF extension/size/signature, profile requirements, and role-answer keys. The database check also covers the verified FileField empty-string/NULL representation. Uploaded files are written before the database transaction and removed on any persistence error; abrupt process termination may still leave an orphan.
 
@@ -100,13 +100,13 @@ The management command creates two jobs, sixteen stages, twenty-five selective t
 
 ## Frontend and evaluator boundary
 
-The frontend uses relative `/api` requests. Vite development mode proxies `/api` to `127.0.0.1:8000`; its production base is `/static/`. Candidate detail renders only backend-returned transition options, expected stage/version values, and structured errors. On HTTP 409 it invalidates detail/activity queries without blindly retrying the decision.
+The frontend uses relative `/api` requests. Vite development mode proxies `/api` to `127.0.0.1:8000`; its production base is `/static/`. Candidate detail renders only backend-returned transition options, expected stage/version values, and structured errors. On HTTP 409 it invalidates detail/activity queries without blindly retrying the decision, while retaining an accessible conflict message until dismissal, a new action, or navigation to another application. Client queries do not retry known permanent 400/404/409/422 responses.
 
 For evaluator mode, `frontend/dist` is copied into the application image or built natively. `collectstatic` places the hashed assets under `STATIC_ROOT`; WhiteNoise serves them. The Django fallback returns `index.html` only for extensionless non-API paths. Missing API paths return a JSON 404 and missing assets/media do not receive the SPA shell. Resume access remains the controlled application endpoint.
 
 ## Local execution modes
 
-`docker compose up --build` runs an app container plus PostgreSQL 17 Alpine. The app waits for database readiness, runs migrations, collects static files, seeds idempotently, and starts Django on the localhost-bound port. `postgres_data` and `resume_media` are independent named volumes; `docker compose down -v` deletes them.
+`docker compose up --build` runs an app container plus PostgreSQL 17 Alpine. Docker Desktop must be installed and running before the command is used. The app waits for database readiness, runs migrations, collects static files, seeds idempotently, and starts Django on the localhost-bound port. `postgres_data` and `resume_media` are independent named volumes; `docker compose down -v` deletes them. The Dockerfile normalizes the copied shell entrypoint to LF so a Windows checkout does not break the Linux shebang; `.gitattributes` reinforces LF for shell/container files.
 
 `uv run bootstrap.py` runs the same migrations/seed/frontend build path against native SQLite. It discovers the Bun executable, including the standard Windows user install path when that directory is not on `PATH`. Native and Docker data are intentionally not synchronized.
 

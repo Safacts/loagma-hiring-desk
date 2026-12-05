@@ -6,7 +6,7 @@ A focused local hiring administration system for the Loagma Founding Engineer ta
 
 ## Current status
 
-Milestones 02–04 are implemented and manually verified on SQLite, disposable PostgreSQL 17, the local Vite development server, and the unified Django-served frontend:
+Milestones 02–05 are implemented and manually verified on SQLite, disposable PostgreSQL 17, the local Vite development server, and the unified Django-served frontend:
 
 - Seven approved Django domain models and migrations.
 - Idempotent `seed_demo` data for Founding Engineer and Sales Executive pipelines.
@@ -14,6 +14,7 @@ Milestones 02–04 are implemented and manually verified on SQLite, disposable P
 - Atomic stage mutation with conditional `stage_version` concurrency protection.
 - Local PDF resume storage and validated external HTTPS resume links.
 - React/TypeScript recruiter inbox, candidate detail workspace, activity timeline, notes, stage decisions, and data-driven pipeline view.
+- Recruiter-oriented responsive navigation, persistent stage feedback, mobile pipeline/inbox layouts, formatting-independent submitted-phone search, safe LinkedIn links, clamped pagination, and favicon support.
 - Same-origin compiled frontend serving through Django and WhiteNoise.
 - Docker Compose packaging with PostgreSQL and named persistent volumes.
 - Cross-platform native bootstrap using SQLite, uv, and Bun.
@@ -23,7 +24,7 @@ No automated test suite is included because the assignment excludes it; verifica
 ## Prerequisites
 
 - Python 3.12 and [uv](https://docs.astral.sh/uv/).
-- Docker Desktop is required only for Compose mode and is not needed for native SQLite mode.
+- Docker Desktop must be installed and running before Compose mode is used; it is not needed for native SQLite mode. If Docker reports that its API named pipe is unavailable, start Docker Desktop and retry rather than treating it as an application defect.
 - Bun is required for frontend installation/build. Node.js is not used as the frontend runtime; Vite 8.4.1's build toolchain is verified with Bun 1.4.5 and Node v24.17.0 is available for compatibility.
 - Bun and Docker are our implementation choices, not Loagma requirements.
 
@@ -51,7 +52,7 @@ From `C:\loagma`:
 uv run bootstrap.py
 ```
 
-The bootstrap checks Python/uv and Bun, installs locked Python/frontend dependencies, builds the frontend, creates `data/` and `media/` directories, applies migrations, seeds fictional data, and starts Django at [http://127.0.0.1:8000](http://127.0.0.1:8000). The default SQLite database is `data/db.sqlite3`; native resume files are under `media/resumes/`. Run `Ctrl+C` to stop.
+The bootstrap checks Python/uv and Bun, installs locked Python/frontend dependencies, builds the frontend, creates `data/` and `media/` directories, applies migrations, seeds fictional data, and starts Django at [http://127.0.0.1:8000](http://127.0.0.1:8000). The default SQLite database is `data/db.sqlite3`; native resume files are under `media/resumes/`. Run `Ctrl+C` to stop. If port 8000 is already in use, set `LOAGMA_PORT=8107` (and optionally `LOAGMA_HOST`) before running the same bootstrap command.
 
 For individual commands:
 
@@ -67,7 +68,7 @@ uv run python backend/manage.py runserver 127.0.0.1:8000
 
 The compiled frontend can be served by Django after `bun --cwd frontend run build` and `uv run python backend/manage.py collectstatic --noinput`. In development, run the backend and `bun --cwd frontend run dev -- --host 127.0.0.1` separately; Vite proxies `/api` to Django.
 
-The seed command is non-destructive and idempotent. Running it twice creates 33 fictional applications on a fresh database and does not duplicate them or overwrite stage decisions and notes.
+The seed command is non-destructive and idempotent. Running it twice creates 33 fictional applications on a fresh database and does not duplicate them or overwrite stage decisions and notes. A representative local-PDF demo candidate is Leela Thomas; the seed includes a fictional resume PDF and a longer troubleshooting-focused cover letter for that record.
 
 ## API
 
@@ -130,7 +131,7 @@ Seed records use `example.test`, fictional names, generated small PDF files, and
 
 ## Recruiter workflows
 
-1. **Applications:** search by name, email, or phone; combine job/stage filters; sort by submission date; page through the server-side result set; open a candidate.
+1. **Applications:** search by name, email, or phone; phone searches tolerate spaces, punctuation, and country-code formatting while preserving the submitted display value; combine job/stage filters; sort by submission date; page through the server-side result set; open a candidate.
 2. **Review and progression:** inspect the submission snapshot, resume source, project links, role answers, and backend-returned permitted stage actions. Stage changes require the expected stage/version and refresh on a stale 409.
 3. **Context:** add append-only internal notes and review notes plus stage history in one chronological activity feed.
 4. **Pipeline:** select either seeded job to see its configured stages and bounded per-stage application counts. The UI does not hardcode a universal pipeline.

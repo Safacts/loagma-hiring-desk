@@ -1,6 +1,6 @@
 # Loagma Hiring Desk - Implemented Data Model
 
-**Status:** Milestone 02 implementation. This document describes the schema in `backend/recruitment/models.py` and migrations `0001_initial` and `0002...`. Cross-table workflow rules remain service validations because ordinary foreign keys cannot compare two unrelated foreign-key owners.
+**Status:** Milestone 05 implementation. This document describes the schema in `backend/recruitment/models.py` and migrations `0001_initial` through `0003_application_submitted_phone_normalized`. Cross-table workflow rules remain service validations because ordinary foreign keys cannot compare two unrelated foreign-key owners.
 
 ## Design summary
 
@@ -21,11 +21,11 @@ The model separates a likely person (`Applicant`) from a submission (`Applicatio
 | `email` | varchar(320) | yes | Current display value; Django EmailField validation. |
 | `email_normalized` | varchar(320) | yes | Trimmed and case-folded; unique identity key. |
 | `phone` | varchar(40) | yes | Current display value. |
-| `phone_normalized` | varchar(40) | yes | Digits-oriented duplicate/search hint; not unique. |
+| `phone_normalized` | varchar(16) | yes | Current identity phone normalized to `+` plus 7-15 digits; not unique. |
 | `created_at` | timestamptz/datetime | yes / server | Timezone-aware. |
 | `updated_at` | timestamptz/datetime | yes / server | Timezone-aware auto-update. |
 
-Indexes: unique index on `email_normalized`; `phone_normalized` index; Django foreign-key indexes are automatic where applicable. Deletion: `PROTECT` from applications. Business rule: later submissions may update current display fields, never past application snapshots. Database uniqueness protects concurrent identity creation; the service retries a likely race and re-reads the normalized email.
+Indexes: unique index on `email_normalized`; `phone_normalized` index; Django foreign-key indexes are automatic where applicable. Deletion: `PROTECT` from applications. Business rule: later submissions may update current display fields, never past application snapshots. Database uniqueness protects concurrent identity creation; Django's `get_or_create` internal savepoint handles the normalized-email race without masking unrelated integrity failures.
 
 ### Job
 
@@ -104,6 +104,7 @@ Constraints: unique `(from_stage_id, to_stage_id)`; source and destination canno
 | `submitted_name` | varchar(200) | yes | Original submission snapshot. |
 | `submitted_email` | varchar(320) | yes | Original submission snapshot. |
 | `submitted_phone` | varchar(40) | yes | Original submission snapshot. |
+| `submitted_phone_normalized` | varchar(16) | yes | Search-only snapshot: `+` plus 7-15 digits derived from the submitted phone; raw display value remains unchanged. |
 | `current_city` | varchar(160) | no / empty | Observed form field; required only by Founding profile. |
 | `experience_text` | varchar(120) | no / empty | Free text such as `2.5 years`, `6 months`, `Fresher`; not numeric-filtered. |
 | `linkedin_url` | varchar(500), nullable | no / NULL | Optional HTTPS URL. |
@@ -118,9 +119,11 @@ Constraints: unique `(from_stage_id, to_stage_id)`; source and destination canno
 
 Database constraints: `stage_version >= 1`; exactly one resume source. The verified Django FileField representation for an absent file is an empty string (or NULL in direct database representations), so the check permits `(resume_file IS NULL OR resume_file='')` only in the external-URL branch. The upload branch requires a non-empty file path and a NULL URL. The service rejects neither/both before persistence and validates HTTPS, PDF extension, max 5 MiB, and basic `%PDF-` signature. This is not malware scanning.
 
-Indexes: `(job_id, current_stage_id, submitted_at DESC)` for list filters/order; `submitted_at DESC` for default ordering. Foreign-key indexes are supplied by Django. The list uses portable `icontains` queries; no claim is made that a B-tree index accelerates arbitrary substring search. Deletion: `PROTECT` from Applicant, Job, HiringStage, and history/notes; no application-delete API.
+Indexes: `(job_id, current_stage_id, submitted_at DESC)` for list filters/order; `submitted_at DESC` for default ordering. Foreign-key indexes are supplied by Django. Phone search uses portable `icontains` against the normalized submitted snapshot only for phone-like queries; no claim is made that a B-tree index accelerates arbitrary substring search. Deletion: `PROTECT` from Applicant, Job, HiringStage, and history/notes; no application-delete API.
 
 Business invariants not expressible by ordinary foreign keys: job active at ingestion; current stage belongs to job; source and destination stages belong to transition job; stage history stages belong to application job; profile/job requirements; role-answer keys; exact-one active initial stage; stage-version update/history atomicity.
+
+Phone policy: the original submitted representation is preserved in `submitted_phone` and the applicant's current display value remains separate. Service validation removes non-digits and requires 7-15 digits, then stores `+` plus those digits in both normalized fields. This is a bounded formatting-normalization rule, not full international phone-number validation. Phone-like list searches normalize the query digits and match `Application.submitted_phone_normalized`, so formatted, unformatted, country-code, partial, and reapplication-specific values remain searchable without relying on the applicant's current phone.
 
 ### ApplicationStageHistory
 
@@ -213,6 +216,8 @@ erDiagram
         uuid current_stage_id FK
         int stage_version
         datetime submitted_at
+        string submitted_phone
+        string submitted_phone_normalized
         string experience_text
         string resume_file
         string resume_url
