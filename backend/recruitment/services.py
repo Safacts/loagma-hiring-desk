@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import IntegrityError, OperationalError, transaction
+from django.db import OperationalError, transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -35,6 +35,8 @@ DEMO_ACTOR_NAME = "Demo Recruiter"
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 MAX_PROJECT_LINKS = 20
 MAX_ROLE_ANSWER_LENGTH = 4000
+MIN_PHONE_DIGITS = 7
+MAX_PHONE_DIGITS = 15
 MAX_ROLE_ANSWER_KEYS = {
     "founding-engineer": {
         "hardest_production_problem",
@@ -72,6 +74,11 @@ class DatabaseBusyError(DomainError):
     error_code = "database_temporarily_busy"
 
 
+class ResourceNotFoundError(DomainError):
+    status_code = 404
+    error_code = "not_found"
+
+
 @dataclass(frozen=True)
 class CreatedApplication:
     application: Application
@@ -84,7 +91,12 @@ def normalize_email(email: str) -> str:
 def normalize_phone(phone: str) -> str:
     value = phone.strip()
     digits = re.sub(r"\D", "", value)
-    return f"+{digits}" if digits else value.casefold()
+    if not MIN_PHONE_DIGITS <= len(digits) <= MAX_PHONE_DIGITS:
+        raise DomainError(
+            "Phone must contain 7 to 15 digits after formatting is removed.",
+            error_code="invalid_phone",
+        )
+    return f"+{digits}"
 
 
 def validate_https_url(value: str, field_name: str) -> str:
@@ -251,14 +263,14 @@ def _get_or_update_applicant(*, full_name: str, email: str, phone: str):
         "phone": phone.strip(),
         "phone_normalized": normalize_phone(phone),
     }
-    try:
-        applicant, created = Applicant.objects.get_or_create(
-            email_normalized=normalized_email,
-            defaults=defaults,
-        )
-    except IntegrityError:
-        applicant = Applicant.objects.get(email_normalized=normalized_email)
-        created = False
+    # Django's get_or_create uses an internal savepoint around the insert and
+    # retries the unique lookup when another request wins the race. Keeping the
+    # operation intact avoids masking unrelated IntegrityError instances while
+    # remaining safe inside the surrounding application transaction.
+    applicant, created = Applicant.objects.get_or_create(
+        email_normalized=normalized_email,
+        defaults=defaults,
+    )
     if not created:
         changed_fields: list[str] = []
         for field, value in defaults.items():
@@ -280,6 +292,7 @@ def create_application(
 ) -> CreatedApplication:
     if uploaded_file is not None:
         _validate_uploaded_pdf(uploaded_file)
+    normalized_submitted_phone = normalize_phone(payload.phone)
     if payload.resume_url:
         payload.resume_url = validate_https_url(payload.resume_url, "resume_url")
     if payload.linkedin_url:
@@ -321,6 +334,7 @@ def create_application(
                 submitted_name=payload.full_name.strip(),
                 submitted_email=payload.email.strip(),
                 submitted_phone=payload.phone.strip(),
+                submitted_phone_normalized=normalized_submitted_phone,
                 current_city=(payload.current_city or "").strip(),
                 experience_text=(payload.experience_text or "").strip(),
                 linkedin_url=payload.linkedin_url or None,
@@ -405,6 +419,15 @@ def _validate_transition(transition: StageTransition, application: Application) 
         raise DomainError("Unknown transition kind.", error_code="invalid_transition_kind")
 
 
+def transition_requires_reason(transition: StageTransition) -> bool:
+    return transition.reason_required or transition.transition_kind in {
+        TransitionKind.BACKWARD,
+        TransitionKind.REJECT,
+        TransitionKind.REOPEN,
+        TransitionKind.WITHDRAW,
+    }
+
+
 def transition_application(
     application_id,
     *,
@@ -417,9 +440,14 @@ def transition_application(
     reason = (reason or "").strip()
     try:
         with transaction.atomic():
-            application = Application.objects.select_related("job", "current_stage").get(
-                pk=application_id
-            )
+            try:
+                application = Application.objects.select_related("job", "current_stage").get(
+                    pk=application_id
+                )
+            except Application.DoesNotExist as exc:
+                raise ResourceNotFoundError(
+                    "The requested application was not found."
+                ) from exc
             if (
                 application.current_stage_id != expected_stage_id
                 or application.stage_version != expected_stage_version
@@ -442,12 +470,7 @@ def transition_application(
                     error_code="transition_not_permitted",
                 ) from exc
             _validate_transition(transition, application)
-            needs_reason = transition.reason_required or transition.transition_kind in {
-                TransitionKind.BACKWARD,
-                TransitionKind.REJECT,
-                TransitionKind.REOPEN,
-                TransitionKind.WITHDRAW,
-            }
+            needs_reason = transition_requires_reason(transition)
             if needs_reason and not reason:
                 raise DomainError(
                     "A reason is required for this transition.", error_code="transition_reason_required"

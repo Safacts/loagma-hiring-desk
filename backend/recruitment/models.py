@@ -53,7 +53,7 @@ class Applicant(models.Model):
     email = models.EmailField(max_length=320)
     email_normalized = models.EmailField(max_length=320, unique=True)
     phone = models.CharField(max_length=40)
-    phone_normalized = models.CharField(max_length=40)
+    phone_normalized = models.CharField(max_length=16)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -183,6 +183,7 @@ class Application(models.Model):
     submitted_name = models.CharField(max_length=200)
     submitted_email = models.EmailField(max_length=320)
     submitted_phone = models.CharField(max_length=40)
+    submitted_phone_normalized = models.CharField(max_length=16)
     current_city = models.CharField(max_length=160, blank=True)
     experience_text = models.CharField(max_length=120, blank=True)
     linkedin_url = models.URLField(max_length=500, blank=True, null=True)

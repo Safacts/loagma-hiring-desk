@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -40,8 +41,10 @@ from .schemas import (
 )
 from .services import (
     DomainError,
+    _validate_transition,
     create_application,
     create_note,
+    transition_requires_reason,
     transition_application,
 )
 
@@ -112,7 +115,7 @@ def resume_payload(application: Application, request) -> dict[str, Any]:
 
 def allowed_transition_payload(application: Application) -> list[dict[str, Any]]:
     transitions = (
-        StageTransition.objects.select_related("to_stage")
+        StageTransition.objects.select_related("from_stage", "to_stage")
         .filter(
             job_id=application.job_id,
             from_stage_id=application.current_stage_id,
@@ -121,18 +124,26 @@ def allowed_transition_payload(application: Application) -> list[dict[str, Any]]
         )
         .order_by("to_stage__sort_order", "to_stage__name", "id")
     )
-    return [
-        {
-            "id": transition.id,
-            "target_stage_id": transition.to_stage_id,
-            "target_stage_name": transition.to_stage.name,
-            "transition_kind": transition.transition_kind,
-            "reason_required": transition.reason_required
-            or transition.transition_kind in {"backward", "reject", "reopen", "withdraw"},
-            "label": transition.label,
-        }
-        for transition in transitions
-    ]
+    payload: list[dict[str, Any]] = []
+    for transition in transitions:
+        try:
+            _validate_transition(transition, application)
+        except DomainError:
+            # Keep the advertised action set consistent with the exact service
+            # validation used by PATCH /stage. Invalid seed/configuration rows
+            # are not presented as recruiter actions.
+            continue
+        payload.append(
+            {
+                "id": transition.id,
+                "target_stage_id": transition.to_stage_id,
+                "target_stage_name": transition.to_stage.name,
+                "transition_kind": transition.transition_kind,
+                "reason_required": transition_requires_reason(transition),
+                "label": transition.label,
+            }
+        )
+    return payload
 
 
 def detail_payload(application: Application, request) -> dict[str, Any]:
@@ -198,11 +209,16 @@ def list_applications(
     queryset = Application.objects.select_related("job", "current_stage").all()
     if search and search.strip():
         term = search.strip()
-        queryset = queryset.filter(
+        search_filter = (
             Q(submitted_name__icontains=term)
             | Q(submitted_email__icontains=term)
             | Q(submitted_phone__icontains=term)
         )
+        if re.fullmatch(r"[+\d\s().-]+", term):
+            phone_digits = re.sub(r"\D", "", term)
+            if len(phone_digits) >= 3:
+                search_filter |= Q(submitted_phone_normalized__icontains=phone_digits)
+        queryset = queryset.filter(search_filter)
     if job_id:
         queryset = queryset.filter(job_id=job_id)
     if stage_id:
@@ -210,6 +226,8 @@ def list_applications(
     ordering = ("-submitted_at", "-id") if sort == "submitted_at_desc" else ("submitted_at", "id")
     queryset = queryset.order_by(*ordering)
     total = queryset.count()
+    last_page = max(1, (total + page_size - 1) // page_size)
+    page = min(page, last_page)
     start = (page - 1) * page_size
     items = list(queryset[start : start + page_size])
     return {
@@ -402,7 +420,11 @@ def list_application_activity(request, application_id: UUID):
                 "occurred_at": event.changed_at,
                 "actor_key": event.actor_key,
                 "actor_display_name": event.actor_display_name,
-                "title": f"Moved to {event.to_stage_name_snapshot}",
+                "title": (
+                    "Application received"
+                    if event.transition_kind == "initial"
+                    else f"Moved to {event.to_stage_name_snapshot}"
+                ),
                 "body": event.reason,
                 "from_stage_name": event.from_stage_name_snapshot or None,
                 "to_stage_name": event.to_stage_name_snapshot,

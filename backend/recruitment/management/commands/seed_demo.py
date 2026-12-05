@@ -346,6 +346,7 @@ class Command(BaseCommand):
     def _spec(self, *, key, job_slug, candidate_index, path, submitted_at, profile, external, index):
         candidate = CANDIDATES[candidate_index]
         is_founder_form = profile == ApplicationProfile.FOUNDING_ENGINEER_FORM
+        is_demo_resume_candidate = candidate[0] == "Leela Thomas"
         return {
             "key": key,
             "job_slug": job_slug,
@@ -356,12 +357,20 @@ class Command(BaseCommand):
             "experience_text": ["2.5 years", "6 months", "1 year 8 months", "Fresher"][index % 4],
             "linkedin_url": f"https://www.linkedin.com/in/fictional-candidate-{candidate_index + 1}" if index % 3 else None,
             "resume_url": f"https://example.test/resumes/{key}.pdf" if external else None,
-            "cover_letter": f"Fictional cover letter for {candidate[0]}." if index % 2 == 0 else "",
+            "cover_letter": (
+                "At a fictional logistics startup, I traced a delayed order queue to a retry loop "
+                "that was amplifying one warehouse timeout. I added bounded retries, surfaced the "
+                "failure in the operations view, and wrote a short runbook so the team could recover "
+                "without waiting for engineering. I enjoy work where a small, clear fix improves the "
+                "day-to-day experience for customers and operators."
+                if is_demo_resume_candidate
+                else (f"Fictional cover letter for {candidate[0]}." if index % 2 == 0 else "")
+            ),
             "project_links": [
                 f"https://example.test/projects/{key}-one",
                 f"https://example.test/projects/{key}-two",
             ]
-            if is_founder_form
+            if is_founder_form or is_demo_resume_candidate
             else ([f"https://example.test/projects/{key}"] if index % 4 == 0 else []),
             "role_answers": (
                 {
