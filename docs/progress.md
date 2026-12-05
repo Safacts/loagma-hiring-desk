@@ -122,3 +122,8 @@ This recommendation was completed by Milestone 03 below.
 - `docker compose restart app` and `docker compose up -d --force-recreate app` preserved the seeded records, a stage decision at Screening/version 2, three activity events, and the uploaded resume before the temporary verification record was removed. The startup logs showed `created=0, existing_preserved=33, notes_created=0` on rerun.
 - Native `python -m uv run bootstrap.py` (equivalent to the documented `uv run bootstrap.py` where the uv executable is on PATH) passed Bun lockfile installation, Vite build, SQLite migrations, collectstatic, seed, and unified Django startup. Browser/API smoke returned frontend 200 and 33 applications. A second bootstrap preserved the same 33 applications and exited cleanly on Ctrl+C.
 - Compose-managed volumes remained present after `docker compose down` and were not removed with `down -v`.
+
+### Post-Milestone 04 Windows checkout fix - 05-12-2026
+
+- A fresh Windows checkout reproduced `exec /entrypoint.sh: no such file or directory` after a successful Compose build and healthy PostgreSQL startup. The script was present, but its Windows CRLF line ending made the Linux shebang resolve to an invalid interpreter path.
+- The Dockerfile now strips trailing carriage returns from the copied entrypoint before setting its executable permissions. This keeps the repository checkout Windows-friendly without changing the runtime command or deleting persistent volumes.

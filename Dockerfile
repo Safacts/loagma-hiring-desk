@@ -24,7 +24,8 @@ COPY backend/ backend/
 COPY --from=frontend-build /app/frontend/dist/ frontend/dist/
 COPY docker/entrypoint.sh /entrypoint.sh
 
-RUN useradd --create-home --uid 10001 appuser \
+RUN sed -i 's/\r$//' /entrypoint.sh \
+    && useradd --create-home --uid 10001 appuser \
     && mkdir -p /app/data /app/media /app/staticfiles \
     && chown -R appuser:appuser /app /entrypoint.sh \
     && chmod +x /entrypoint.sh
