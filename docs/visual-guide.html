@@ -29,7 +29,14 @@
       --radius: 12px;
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+    *::-webkit-scrollbar { width: 6px; height: 6px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    *::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .sim-log { scrollbar-color: #334155 transparent; }
+    .sim-log::-webkit-scrollbar-thumb { background: #334155; }
+    .sim-log::-webkit-scrollbar-thumb:hover { background: #475569; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
