@@ -22,6 +22,11 @@ def frontend_app(request, frontend_path: str = "") -> HttpResponse:
         if not favicon_path.is_file():
             raise Http404
         return HttpResponse(favicon_path.read_bytes(), content_type="image/svg+xml")
+    if path_text in {"guide", "guide/"}:
+        guide_path = settings.BASE_DIR / "docs" / "visual-guide.html"
+        if not guide_path.is_file():
+            raise Http404("Visual guide not found.")
+        return HttpResponse(guide_path.read_text(encoding="utf-8"), content_type="text/html")
     if (
         path_text in {"admin", "static", "media"}
         or path_text.startswith(("admin/", "static/", "media/"))

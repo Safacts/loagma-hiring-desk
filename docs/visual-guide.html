@@ -517,13 +517,11 @@
       out.style.display = 'block';
       out.textContent = 'Fetching...';
       try {
-        const res = await fetch('http://127.0.0.1:8000' + path);
+        const res = await fetch(path);
         const text = await res.text();
         out.textContent = `HTTP ${res.status}\n` + text.slice(0, 600);
       } catch (e) {
-        out.innerHTML = 'Blocked by browser CORS because this file is opened via <code>file://</code>.\n' +
-          'Open directly on same origin: <a href="http://127.0.0.1:8000' + path + '" target="_blank" style="color:#2563eb;font-weight:600;">http://127.0.0.1:8000' + path + '</a>\n' +
-          'Or use live Swagger UI: <a href="http://127.0.0.1:8000/api/docs" target="_blank" style="color:#2563eb;font-weight:600;">http://127.0.0.1:8000/api/docs</a>';
+        out.textContent = 'Request failed: ' + e.message;
       }
     }
 
