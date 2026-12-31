@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Loagma Hiring Desk — Visual Architecture &amp; API Guide</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.06);
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Top Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: var(--primary);
+      color: #fff;
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 15px;
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+    }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand .sub { font-size: 12px; color: var(--subtle); display: flex; align-items: center; gap: 6px; }
+    .live-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+      box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.65; transform: scale(1.15); }
+    }
+    nav { display: flex; gap: 4px; flex-wrap: wrap; }
+    nav a {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      transition: all 0.15s ease;
+    }
+    nav a:hover { color: var(--text); background: var(--surface-2); }
+    nav a.active { color: var(--primary); background: var(--primary-soft); }
+
+    /* Layout */
+    main { max-width: 1180px; margin: 0 auto; padding: 36px 24px 80px; }
+    section { scroll-margin-top: 84px; margin-bottom: 56px; }
+    .section-head { margin-bottom: 20px; }
+    .eyebrow {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--primary); margin-bottom: 6px;
+    }
+    h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+    .lead { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 68ch; }
+
+    /* Cards & Grids */
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+    .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+
+    /* Architecture Diagram */
+    .arch-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      overflow-x: auto;
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.4s linear infinite;
+    }
+    @keyframes dashFlow { to { stroke-dashoffset: -12; } }
+
+    /* Stage Simulator */
+    .stage-track {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin: 18px 0 16px;
+    }
+    .stage-pill {
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    .stage-pill.terminal { border-style: dashed; }
+    .stage-pill.current {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: var(--green);
+      box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--surface-2); }
+    .btn-primary {
+      background: var(--primary); border-color: var(--primary); color: #fff;
+    }
+    .btn-primary:hover { filter: brightness(0.95); background: var(--primary); }
+    .btn-danger {
+      background: var(--red-soft); border-color: #fecaca; color: var(--red);
+    }
+    .btn-danger:hover { background: #fee2e2; }
+    .sim-meta {
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+      padding: 10px 14px;
+      background: var(--surface-2);
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .sim-log {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      max-height: 180px;
+      overflow-y: auto;
+      line-height: 1.65;
+    }
+    .log-ok { color: #6ee7b7; }
+    .log-warn { color: #fcd34d; }
+    .log-err { color: #fca5a5; }
+
+    /* API Explorer */
+    .api-toolbar {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 14px;
+    }
+    .search-input {
+      width: 100%; max-width: 400px;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+    .endpoint {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s;
+    }
+    .endpoint:hover { border-color: var(--border-strong); }
+    .endpoint-head {
+      padding: 13px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; cursor: pointer;
+    }
+    .ep-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ep-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px; font-weight: 600; color: var(--text);
+    }
+    .ep-hint { font-size: 12px; color: var(--subtle); white-space: nowrap; }
+    .ep-body {
+      display: none;
+      padding: 14px 16px 16px;
+      border-top: 1px solid var(--border);
+      background: #fafbfd;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .endpoint.open .ep-body { display: block; }
+    pre {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      color: #0f172a;
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      margin: 10px 0 0;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.03em;
+    }
+    .GET { background: var(--green-soft); color: var(--green); border: 1px solid #a7f3d0; }
+    .POST { background: var(--primary-soft); color: var(--primary); border: 1px solid #bfdbfe; }
+    .PATCH { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
+
+    /* Schema Cards */
+    .col-list { list-style: none; padding: 0; margin: 12px 0 0; }
+    .col-list li {
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; gap: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .col-list li:last-child { border-bottom: none; }
+    .col-meta { color: var(--subtle); text-align: right; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      color: var(--subtle);
+      font-size: 12.5px;
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark">L</div>
+        <div>
+          <h1>Loagma Hiring Desk</h1>
+          <div class="sub"><span class="live-dot"></span> Interactive Visual Guide &middot; Light Edition</div>
+        </div>
+      </div>
+      <nav id="topNav">
+        <a href="#architecture" class="active">Architecture</a>
+        <a href="#flows">Stage Flows</a>
+        <a href="#api">API Explorer</a>
+        <a href="#schema">DB Schema</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. ARCHITECTURE -->
+    <section id="architecture">
+      <div class="section-head">
+        <div class="eyebrow">System Overview</div>
+        <h2>Architecture &amp; Request Flow</h2>
+        <p class="lead">Single-origin local stack serving the compiled React SPA and Django Ninja API from port <code>8000</code>, backed by PostgreSQL 17 with named Docker volumes.</p>
+      </div>
+
+      <div class="arch-card">
+        <svg viewBox="0 0 980 250" width="100%" height="230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Loagma Hiring Desk system architecture">
+          <!-- Flow connectors -->
+          <line x1="190" y1="125" x2="285" y2="125" stroke="#2563eb" stroke-width="2.5" class="flow-line" />
+          <line x1="465" y1="125" x2="560" y2="125" stroke="#059669" stroke-width="2.5" class="flow-line" />
+          <line x1="730" y1="102" x2="800" y2="75" stroke="#6d28d9" stroke-width="2.5" class="flow-line" />
+          <line x1="730" y1="148" x2="800" y2="175" stroke="#b45309" stroke-width="2.5" class="flow-line" />
+
+          <!-- Browser -->
+          <rect x="20" y="75" width="170" height="100" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+          <text x="105" y="114" fill="#0f172a" text-anchor="middle" font-size="14" font-weight="700">Browser SPA</text>
+          <text x="105" y="135" fill="#475569" text-anchor="middle" font-size="11.5">React + TypeScript</text>
+          <text x="105" y="155" fill="#2563eb" text-anchor="middle" font-size="10.5" font-weight="600">127.0.0.1:8000</text>
+
+          <!-- Django / Ninja -->
+          <rect x="285" y="65" width="180" height="120" rx="12" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5" />
+          <text x="375" y="106" fill="#0f172a" text-anchor="middle" font-size="14" font-weight="700">Django + Ninja</text>
+          <text x="375" y="128" fill="#475569" text-anchor="middle" font-size="11.5">WhiteNoise + SPA</text>
+          <text x="375" y="146" fill="#475569" text-anchor="middle" font-size="11">/api/* &middot; /api/docs</text>
+          <text x="375" y="166" fill="#059669" text-anchor="middle" font-size="10.5" font-weight="600">loagma-app-1</text>
+
+          <!-- Service Layer -->
+          <rect x="560" y="75" width="170" height="100" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+          <text x="645" y="114" fill="#0f172a" text-anchor="middle" font-size="14" font-weight="700">Service Layer</text>
+          <text x="645" y="135" fill="#475569" text-anchor="middle" font-size="11.5">Locking &middot; Validation</text>
+          <text x="645" y="155" fill="#475569" text-anchor="middle" font-size="10.5" font-weight="600">services.py</text>
+
+          <!-- PostgreSQL -->
+          <rect x="800" y="28" width="160" height="86" rx="12" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5" />
+          <text x="880" y="64" fill="#0f172a" text-anchor="middle" font-size="13.5" font-weight="700">PostgreSQL 17</text>
+          <text x="880" y="84" fill="#475569" text-anchor="middle" font-size="11">postgres_data vol</text>
+          <text x="880" y="101" fill="#6d28d9" text-anchor="middle" font-size="10" font-weight="600">loagma-db-1 (internal)</text>
+
+          <!-- Resume Media -->
+          <rect x="800" y="136" width="160" height="86" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+          <text x="880" y="172" fill="#0f172a" text-anchor="middle" font-size="13.5" font-weight="700">Resume Media</text>
+          <text x="880" y="192" fill="#475569" text-anchor="middle" font-size="11">resume_media vol</text>
+          <text x="880" y="209" fill="#b45309" text-anchor="middle" font-size="10" font-weight="600">PDFs (&le; 5 MiB)</text>
+        </svg>
+      </div>
+
+      <div class="grid grid-3" style="margin-top: 16px;">
+        <div class="card">
+          <h3>Concurrency &amp; Integrity</h3>
+          <p>All foreign keys use <code>on_delete=PROTECT</code>. Simultaneous same-email submits safely reuse one <code>Applicant</code> via <code>get_or_create</code> savepoints; competing stage updates return <code>409</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Historical Snapshot Safety</h3>
+          <p>Every <code>Application</code> snapshots submitted name, email, and <code>submitted_phone_normalized</code> (7–15 digits). Stage history snapshots stage names so edits never rewrite history.</p>
+        </div>
+        <div class="card">
+          <h3>Quick Local URLs</h3>
+          <p>
+            App: <code>http://127.0.0.1:8000/applications</code><br />
+            Swagger: <code>http://127.0.0.1:8000/api/docs</code><br />
+            Health: <code>http://127.0.0.1:8000/api/health</code>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ANIMATED STAGE FLOWS -->
+    <section id="flows">
+      <div class="section-head">
+        <div class="eyebrow">Interactive Simulator</div>
+        <h2>Stage Transition &amp; Optimistic Locking</h2>
+        <p class="lead">Step through how <code>PATCH /api/applications/{id}/stage</code> increments <code>stage_version</code>, enforces reasons, and rejects stale concurrent writes with <code>409 stale_workflow_state</code>.</p>
+      </div>
+
+      <div class="card">
+        <div class="stage-track" id="stageTrack"></div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="simMove('forward')">Forward &rarr;</button>
+          <button class="btn" onclick="simMove('backward')">&larr; Backward (reason)</button>
+          <button class="btn" onclick="simMove('reject')">Reject (reason)</button>
+          <button class="btn" onclick="simMove('withdraw')">Withdraw (reason)</button>
+          <button class="btn" onclick="simMove('reopen')">Reopen to Screening</button>
+          <button class="btn btn-danger" onclick="simStale()">Simulate Stale PATCH (409)</button>
+          <button class="btn" onclick="simReset()">Reset</button>
+        </div>
+        <div class="sim-meta">
+          <span>Current stage: <strong id="simStage">Applied</strong></span>
+          <span><code>stage_version</code>: <strong id="simVersion">1</strong></span>
+        </div>
+        <div class="sim-log" id="simLog"></div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top: 16px;">
+        <div class="card">
+          <h3>Resume XOR Constraint</h3>
+          <p>DB constraint <code>application_exactly_one_resume_source</code> enforces either a local PDF (<code>.pdf</code>, &le; 5 MiB, starts with <code>%PDF-</code>) <strong>or</strong> an external HTTPS <code>resume_url</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Phone Normalization Policy</h3>
+          <p>Preserves raw <code>submitted_phone</code>, strips formatting, requires <strong>7–15 digits</strong>, and stores <code>+digits</code> (max 16 chars). Invalid inputs return <code>422 invalid_phone</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. API EXPLORER -->
+    <section id="api">
+      <div class="section-head">
+        <div class="eyebrow">REST Contract</div>
+        <h2>API Explorer (11 Endpoints)</h2>
+        <p class="lead">Filter endpoints by keyword, inspect request/response shapes, or click <strong>Try Live</strong> on read endpoints against your running local server.</p>
+      </div>
+
+      <div class="api-toolbar">
+        <input type="text" class="search-input" id="apiSearch" placeholder="Filter endpoints (e.g. stage, upload, resume, notes)..." oninput="renderApis()" />
+        <span style="font-size:12.5px; color:var(--subtle);">Base URL: <code>http://127.0.0.1:8000</code></span>
+      </div>
+      <div id="apiList"></div>
+    </section>
+
+    <!-- 4. DATABASE SCHEMA -->
+    <section id="schema">
+      <div class="section-head">
+        <div class="eyebrow">PostgreSQL 17</div>
+        <h2>Database Schema (7 Tables)</h2>
+        <p class="lead">Summary of core columns, constraints, and indexes from <code>backend/recruitment/models.py</code>. See <code>docs/DB_SCHEMA.md</code> for the full Mermaid ER diagram.</p>
+      </div>
+      <div class="grid grid-2" id="schemaGrid"></div>
+    </section>
+  </main>
+
+  <footer>
+    Loagma Hiring Desk &middot; Visual Guide &middot; All diagrams generated from repository source files.
+  </footer>
+
+  <script>
+    // Active nav link on scroll
+    const navLinks = [...document.querySelectorAll('#topNav a')];
+    const sections = navLinks.map(a => document.querySelector(a.getAttribute('href')));
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY + 120;
+      let activeIdx = 0;
+      sections.forEach((sec, i) => { if (sec && sec.offsetTop <= y) activeIdx = i; });
+      navLinks.forEach((a, i) => a.classList.toggle('active', i === activeIdx));
+    }, { passive: true });
+
+    // API Explorer
+    const apis = [
+      { method: 'GET', path: '/api/health', desc: 'Service health check.', res: '{"status":"ok"}', live: true },
+      { method: 'GET', path: '/api/jobs', desc: 'List active jobs.', res: '[{"id":"<uuid>","slug":"founding-engineer","title":"Founding Engineer","is_active":true}]', live: true },
+      { method: 'GET', path: '/api/jobs/{job_id}/stages', desc: 'List active ordered stages for a job.', res: '[{"id":"<uuid>","code":"applied","name":"Applied","sort_order":1,"is_initial":true,"is_terminal":false}]', live: false },
+      { method: 'GET', path: '/api/applications', desc: 'Search (name/email/phone snapshot), filter (job_id, stage_id), sort & paginate. Out-of-range page clamps to last valid page.', res: '{"items":[...],"page":1,"page_size":20,"total":33,"has_next":true,"has_previous":false}', live: true },
+      { method: 'GET', path: '/api/applications/{id}', desc: 'Full application detail, applicant identity, resume metadata & allowed_transitions.', res: '{"id":"<uuid>","stage_version":1,"allowed_transitions":[...]}', live: false },
+      { method: 'POST', path: '/api/applications', desc: 'Create application via JSON with external HTTPS resume_url. Returns 201 or 422 invalid_phone.', req: '{"full_name":"Jane Doe","email":"jane@example.test","phone":"+91 90000 00000","job_slug":"sales-executive","profile":"generic","resume_url":"https://example.test/resume.pdf"}', res: '{"id":"<uuid>","stage_version":1,"profile":"generic"}', live: false },
+      { method: 'POST', path: '/api/applications/upload', desc: 'Multipart PDF upload (≤ 5 MiB, starts with %PDF-). Rejected for Founding Engineer profile.', req: 'multipart/form-data: full_name, email, phone, resume_file (.pdf)', res: '{"id":"<uuid>","stage_version":1,"profile":"generic"}', live: false },
+      { method: 'PATCH', path: '/api/applications/{id}/stage', desc: 'Atomic stage transition with optimistic locking. Returns 200, 404 not_found, 409 stale_workflow_state, or 422.', req: '{"target_stage_id":"<uuid>","expected_stage_id":"<uuid>","expected_stage_version":1,"reason":null}', res: '{"application_id":"<uuid>","stage_version":2,"history_id":"<uuid>"}', live: false },
+      { method: 'GET', path: '/api/applications/{id}/history', desc: 'Chronological stage history with immutable stage name snapshots & actor.', res: '[{"transition_kind":"initial","to_stage_name_snapshot":"Applied"}]', live: false },
+      { method: 'GET', path: '/api/applications/{id}/notes', desc: 'List chronological recruiter notes. POST /api/applications/{id}/notes creates a note (201).', res: '[{"body":"Strong systems background.","actor_display_name":"Demo Recruiter"}]', live: false },
+      { method: 'GET', path: '/api/applications/{id}/resume', desc: 'Controlled PDF download (attachment, nosniff) or external URL JSON metadata.', res: 'Content-Type: application/pdf | X-Content-Type-Options: nosniff', live: false }
+    ];
+
+    function renderApis() {
+      const q = (document.getElementById('apiSearch').value || '').toLowerCase();
+      const wrap = document.getElementById('apiList');
+      wrap.innerHTML = '';
+      apis.filter(a => (a.method + ' ' + a.path + ' ' + a.desc).toLowerCase().includes(q)).forEach((a, idx) => {
+        const div = document.createElement('div');
+        div.className = 'endpoint';
+        div.innerHTML = `
+          <div class="endpoint-head" onclick="this.parentElement.classList.toggle('open')">
+            <div class="ep-left">
+              <span class="badge ${a.method}">${a.method}</span>
+              <span class="ep-path">${a.path}</span>
+            </div>
+            <span class="ep-hint">${a.live ? 'Try live &darr;' : 'Details &darr;'}</span>
+          </div>
+          <div class="ep-body">
+            <div>${a.desc}</div>
+            ${a.req ? `<pre><strong>Request:</strong>\n${a.req}</pre>` : ''}
+            <pre><strong>Response:</strong>\n${a.res}</pre>
+            ${a.live ? `<div style="margin-top:10px;"><button class="btn btn-primary" onclick="tryLive('${a.path}', 'live-${idx}')">Try Live (127.0.0.1:8000)</button><pre id="live-${idx}" style="display:none;"></pre></div>` : ''}
+          </div>
+        `;
+        wrap.appendChild(div);
+      });
+    }
+
+    async function tryLive(path, outId) {
+      const out = document.getElementById(outId);
+      out.style.display = 'block';
+      out.textContent = 'Fetching...';
+      try {
+        const res = await fetch('http://127.0.0.1:8000' + path);
+        const text = await res.text();
+        out.textContent = `HTTP ${res.status}\n` + text.slice(0, 600);
+      } catch (e) {
+        out.textContent = 'Failed (CORS or server offline): ' + e.message;
+      }
+    }
+
+    // Schema Cards
+    const tables = [
+      { name: 'Applicant', cols: [['id', 'PK uuid'], ['email_normalized', 'UK varchar(320)'], ['phone_normalized', 'IDX varchar(16)'], ['full_name', 'varchar(200)']] },
+      { name: 'Job', cols: [['id', 'PK uuid'], ['slug', 'UK varchar(120)'], ['title', 'varchar(200)'], ['is_active', 'IDX bool']] },
+      { name: 'HiringStage', cols: [['id', 'PK uuid'], ['job_id', 'FK PROTECT'], ['code', 'UK (job, code)'], ['is_initial', 'CHK active & !term'], ['terminal_outcome', 'CHK consistent']] },
+      { name: 'StageTransition', cols: [['id', 'PK uuid'], ['job_id', 'FK PROTECT'], ['from_stage_id', 'FK UK (from, to)'], ['to_stage_id', 'FK CHK != from'], ['reason_required', 'bool']] },
+      { name: 'Application', cols: [['id', 'PK uuid'], ['applicant_id', 'FK PROTECT'], ['job_id', 'FK PROTECT'], ['current_stage_id', 'FK PROTECT'], ['stage_version', 'CHK >= 1'], ['submitted_phone_normalized', 'varchar(16)'], ['resume_file / resume_url', 'CHK XOR']] },
+      { name: 'ApplicationStageHistory', cols: [['id', 'PK uuid'], ['application_id', 'FK PROTECT'], ['from_stage_id', 'FK nullable'], ['to_stage_id', 'FK PROTECT'], ['transition_kind', 'CHK initial rule'], ['*_name_snapshot', 'varchar(120)']] },
+      { name: 'ApplicationNote', cols: [['id', 'PK uuid'], ['application_id', 'FK PROTECT'], ['body', 'CHK non-empty'], ['actor_key', 'varchar(80)'], ['created_at', 'IDX timestamptz']] }
+    ];
+
+    document.getElementById('schemaGrid').innerHTML = tables.map(t => `
+      <div class="card">
+        <h3>${t.name}</h3>
+        <ul class="col-list">
+          ${t.cols.map(([c, meta]) => `<li><span>${c}</span><span class="col-meta">${meta}</span></li>`).join('')}
+        </ul>
+      </div>
+    `).join('');
+
+    // Stage Simulator
+    const stages = ['Applied', 'Screening', 'Technical Call', 'Take-home', 'Offer', 'Hired', 'Rejected', 'Withdrawn'];
+    let cur = 0, version = 1;
+    function renderSim() {
+      document.getElementById('stageTrack').innerHTML = stages.map((s, i) => {
+        const cls = ['stage-pill', i === cur ? 'current' : '', i >= 5 ? 'terminal' : ''].join(' ');
+        return `<div class="${cls}">${s}</div>`;
+      }).join('');
+      document.getElementById('simStage').textContent = stages[cur];
+      document.getElementById('simVersion').textContent = version;
+    }
+    function logSim(msg, cls = 'log-ok') {
+      const el = document.getElementById('simLog');
+      const line = document.createElement('div');
+      line.className = cls;
+      line.textContent = `[v${version}] ${msg}`;
+      el.prepend(line);
+    }
+    function simMove(kind) {
+      if (kind === 'forward' && cur < 5) { cur++; version++; logSim(`200 OK · forward -> ${stages[cur]} (history logged)`); }
+      else if (kind === 'backward' && cur > 0 && cur < 5) { cur--; version++; logSim(`200 OK · backward -> ${stages[cur]} (reason required)`); }
+      else if (kind === 'reject' && cur < 5) { cur = 6; version++; logSim(`200 OK · reject -> Rejected (reason required)`); }
+      else if (kind === 'withdraw' && cur < 5) { cur = 7; version++; logSim(`200 OK · withdraw -> Withdrawn (reason required)`); }
+      else if (kind === 'reopen' && cur >= 5) { cur = 1; version++; logSim(`200 OK · reopen -> Screening (reason required)`); }
+      else { logSim(`422 transition_not_permitted from ${stages[cur]}`, 'log-warn'); }
+      renderSim();
+    }
+    function simStale() {
+      logSim(`409 stale_workflow_state · expected v${Math.max(1, version - 1)}, actual v${version}`, 'log-err');
+    }
+    function simReset() {
+      cur = 0; version = 1;
+      document.getElementById('simLog').innerHTML = '';
+      logSim('Reset to initial stage Applied (stage_version=1)');
+      renderSim();
+    }
+
+    renderApis();
+    simReset();
+  </script>
+</body>
+</html>
